@@ -31,6 +31,7 @@
     };
     const m = location.pathname.match(/^\/runs\/([^/]+)\/?$/);
     if (m) {
+      document.documentElement.classList.add("ci-route-run");
       let id = m[1];
       try { id = decodeURIComponent(id); } catch { /* keep raw segment */ }
       const enc = encodeURIComponent(id);
@@ -72,6 +73,9 @@
     --warning: oklch(0.525 0.163 48.998);
     --on-tint: oklch(0.39 0 0);
     --track: oklch(0.85 0 0);
+    --skel-bg: oklch(0.925 0 0);
+    --skel-hi: oklch(0.972 0 0);
+    --skel-surface: oklch(0.965 0 0);
     --ring-edge: oklch(0.145 0 0 / 11%);
     --shadow: 0 4px 6px -1px rgb(0 0 0 / .07), 0 2px 4px -2px rgb(0 0 0 / .07);
     --hatch: oklch(0.145 0 0 / 5%);
@@ -113,6 +117,9 @@
     --warning: oklch(0.828 0.189 84.429);
     --on-tint: oklch(0.81 0 0);
     --track: oklch(1 0 0 / 14%);
+    --skel-bg: oklch(1 0 0 / 8.5%);
+    --skel-hi: oklch(1 0 0 / 16%);
+    --skel-surface: oklch(1 0 0 / 4.5%);
     --ring-edge: oklch(1 0 0 / 12%);
     --hatch: oklch(1 0 0 / 5%);
     --hover: oklch(1 0 0 / 6%);
@@ -121,7 +128,7 @@
 
   *, *::before, *::after { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  .ci-booted #loading-skel { display: none; }
+  .ci-booted #loading-skel, .ci-route-run #view-fleet { display: none; }
   html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
   body {
     margin: 0; min-height: 100dvh;
@@ -160,6 +167,7 @@
   .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
   .conn[data-state="live"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .conn[data-state="connecting"], .conn[data-state="reconnecting"] { --c: var(--warning); color: var(--warning); }
+  .conn[data-state="connecting"] .lamp, .conn[data-state="reconnecting"] .lamp { animation: lamp-pulse 1.8s ease-out infinite; }
   .conn[data-state="disconnected"] { --c: var(--destructive-text); color: var(--destructive-text); }
   .conn[data-state="disconnected"] .lamp { border-radius: 1px; }
   .banner { --c: var(--warning); background: color-mix(in oklab, var(--c) 11%, var(--background)); border-bottom: 1px solid color-mix(in oklab, var(--c) 28%, var(--background)); }
@@ -187,7 +195,14 @@
   .btn.quiet-stop:hover:not(:disabled) { background: color-mix(in oklab, var(--destructive) 12%, transparent); }
   .btn.square { min-width: 2.25rem; width: 2.25rem; padding: 0; }
   .btn:disabled { opacity: .52; cursor: not-allowed; translate: none; }
-  .btn[aria-busy="true"] { cursor: progress; opacity: .6; }
+  .btn[aria-busy="true"] { cursor: progress; opacity: .78; }
+  .btn[aria-busy="true"]::before {
+    content: ""; width: 13px; height: 13px; flex: none; border-radius: 50%;
+    border: 1.75px solid color-mix(in oklab, currentColor 28%, transparent);
+    border-top-color: currentColor;
+    animation: spin .75s linear infinite;
+  }
+  .btn[aria-busy="true"] > svg.icon { display: none; }
   .btn[aria-pressed="true"] { background: color-mix(in oklab, var(--primary) 11%, transparent); border-color: color-mix(in oklab, var(--primary) 55%, var(--control-border)); color: var(--pressed-text); }
   .confirm { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.5rem; }
   .confirm .ask { font-weight: 500; }
@@ -220,12 +235,91 @@
   .state-panel h2 { font-size: 1.25rem; font-weight: 600; letter-spacing: -.02em; }
   .state-panel p { color: var(--muted-foreground); }
   .state-panel .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
-  .skel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; }
-  .skel-card { border-radius: var(--r-4xl); padding: 1.5rem; display: grid; gap: 1rem; background: var(--card); box-shadow: 0 0 0 1px var(--ring-edge), var(--shadow); }
-  .skel-line { height: 0.875rem; border-radius: 99px; background: var(--track); animation: breathe 1.6s ease-in-out infinite; }
-  .skel-line.lg { height: 1.5rem; width: 45%; }
-  .skel-line.md { width: 72%; }
-  .skel-line.box { height: 3.25rem; border-radius: var(--r-2xl); }
+  @keyframes skel-sheen {
+    0% { background-position: 100% 0; }
+    100% { background-position: 0% 0; }
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes lamp-pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in oklab, var(--c) 45%, transparent); }
+    55% { opacity: .62; box-shadow: 0 0 0 5px color-mix(in oklab, var(--c) 0%, transparent); }
+  }
+  @keyframes bar-sweep {
+    0% { transform: translateX(-100%) scaleX(.32); }
+    55% { transform: translateX(65%) scaleX(.55); }
+    100% { transform: translateX(240%) scaleX(.28); }
+  }
+  .skel {
+    display: block; border-radius: var(--r-sm);
+    background-color: var(--skel-bg);
+    background-image: linear-gradient(100deg, var(--skel-bg) 38%, var(--skel-hi) 50%, var(--skel-bg) 62%);
+    background-size: 280% 100%;
+    background-position: 100% 0;
+    animation: skel-sheen 1.85s cubic-bezier(.4, 0, .2, 1) infinite;
+    animation-delay: var(--skel-delay, 0ms);
+  }
+  .skel-pill { border-radius: 99px; }
+  .skel-circle { border-radius: 50%; flex: none; }
+  .fleet-skel { display: block; }
+  .skel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; align-items: start; }
+  .skel-card {
+    border-radius: var(--r-4xl); padding: 1.5rem;
+    display: flex; flex-direction: column; gap: 1.125rem; min-width: 0;
+    background: var(--card); box-shadow: 0 0 0 1px var(--ring-edge), var(--shadow);
+  }
+  .skel-m-head { display: flex; align-items: flex-start; gap: 0.75rem; }
+  .skel-m-id { flex: 1; min-width: 0; display: grid; gap: 0.4375rem; }
+  .skel-m-right { display: inline-flex; align-items: center; gap: 0.375rem; flex: none; }
+  .skel-v-col { display: grid; gap: 0.375rem; min-width: 0; }
+  .skel-trace { width: 76px; height: 32px; flex: 0 1 auto; min-width: 0; opacity: .75; }
+  .skel-trace line { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .skel-trace path { fill: none; stroke: color-mix(in oklab, var(--muted-foreground) 24%, transparent); stroke-width: 1.75; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .skel-meter { height: 7px; border-radius: 99px; margin-top: 0.5625rem; background: var(--skel-surface); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
+  .skel-meter > i { display: block; height: 100%; border-radius: 99px; }
+  .skel-bay { padding: 13px 16px; border-radius: var(--r-2xl); background: var(--skel-surface); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+  .skel-sec-title { font-size: 1.125rem; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; margin-inline-end: auto; color: var(--muted-foreground); }
+  .skel-side-title { display: block; font-size: 0.9375rem; font-weight: 600; margin-bottom: 0.5rem; color: var(--muted-foreground); }
+  .skel-control {
+    display: inline-flex; align-items: center; justify-content: flex-start;
+    height: 2.25rem; padding-inline: 0.875rem; border-radius: var(--r-4xl);
+    border: 1px solid var(--border); background: var(--card); flex: none;
+  }
+  .skel-control.sq { width: 2.25rem; padding-inline: 0; justify-content: center; }
+  .skel-filter { width: 7.5rem; }
+  .runs .skel { max-width: 100%; }
+  .skel-row { cursor: default !important; }
+  .skel-row:hover { background: transparent !important; }
+  .skel-verdict { display: inline-flex; align-items: center; gap: 0.5rem; vertical-align: middle; max-width: 100%; }
+  .skel-cell-end { margin-inline-start: auto; }
+  .run-skel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .r-skel-meta { margin: 0.625rem 0 0.875rem; }
+  .r-skel-step {
+    display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 0.125rem 0.75rem; align-items: center;
+    padding: 0.6875rem 0.875rem; border: 1px solid var(--border); border-radius: var(--r-2xl);
+  }
+  .r-skel-route { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+  .r-skel-tabs .r-skel-tab { flex: 1; height: 2.25rem; border-radius: var(--r-4xl); display: flex; align-items: center; justify-content: center; }
+  .r-skel-tabs .r-skel-tab.active { background: var(--card); box-shadow: 0 0 0 1px var(--ring-edge), var(--shadow); }
+  .r-skel-logs .log-tools { gap: 0.5rem; }
+  .r-skel-search { flex: 1 1 8.5rem; min-width: 0; }
+  .step.step-pending > svg.icon { opacity: .28; }
+  .step.step-pending .t {
+    display: inline-block; width: 2rem; height: 0.75rem; margin-top: 0.25rem; border-radius: 99px;
+    background-color: var(--skel-bg);
+    background-image: linear-gradient(100deg, var(--skel-bg) 38%, var(--skel-hi) 50%, var(--skel-bg) 62%);
+    background-size: 280% 100%; background-position: 100% 0;
+    animation: skel-sheen 1.85s cubic-bezier(.4, 0, .2, 1) infinite;
+  }
+  .detail-err {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem;
+    padding: 0.5625rem 0.875rem; margin-bottom: 0.75rem; border-radius: var(--r-2xl);
+    background: color-mix(in oklab, var(--destructive) 11%, var(--background));
+    border: 1px solid color-mix(in oklab, var(--destructive) 34%, var(--background));
+    font-size: 0.8125rem;
+  }
+  .detail-err > span { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; color: var(--foreground); }
+  .detail-err > span svg.icon { color: var(--destructive-text); }
+  .detail-err .btn { min-height: 1.875rem; padding: 0.25rem 0.75rem; font-size: 0.8125rem; }
 
   .quota-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; min-width: 0; }
   .quota-pill {
@@ -342,7 +436,14 @@
 
   /* Recent runs */
   .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-  .runs-box { border-radius: var(--r-4xl); overflow: hidden; }
+  .runs-box { position: relative; border-radius: var(--r-4xl); overflow: hidden; }
+  .runs-box::before {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; z-index: 2;
+    background: linear-gradient(90deg, transparent, var(--primary-text), transparent);
+    opacity: 0; pointer-events: none; transition: opacity .15s ease;
+  }
+  .runs-box[data-loading="true"]::before { opacity: .85; animation: bar-sweep 1.25s cubic-bezier(.4, 0, .2, 1) infinite; }
+  .runs tbody.is-refreshing { opacity: .68; transition: opacity .15s ease; }
   .runs { width: 100%; border-collapse: collapse; }
   .runs th { text-align: left; font-weight: 500; color: var(--muted-foreground); min-height: 2.875rem; padding: 0.75rem 0.875rem; white-space: nowrap; }
   .runs td { padding: 0.75rem 0.875rem; border-top: 1px solid var(--border); vertical-align: middle; }
@@ -494,8 +595,28 @@
   .ln mark.hit-active { background: oklch(0.546 0.245 262.881); color: #fff; box-shadow: 0 0 0 1px oklch(0.85 0.12 254); }
   .log-note { padding: 1.125rem 1rem; color: oklch(0.82 0 0); font: 0.875rem/1.5 var(--font-sans); max-width: 70ch; display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; }
   .log-note .btn { background: oklch(0.28 0 0); border-color: oklch(1 0 0 / 26%); color: oklch(0.985 0 0); }
-  .log-skel { padding: 1rem; display: grid; gap: 0.625rem; }
-  .log-skel i { display: block; height: 0.75rem; border-radius: 99px; background: oklch(1 0 0 / 12%); animation: breathe 1.6s ease-in-out infinite; }
+  .log-skel { --log-skel-bg: oklch(1 0 0 / 7.5%); --log-skel-hi: oklch(1 0 0 / 15%); --log-skel-gutter: oklch(1 0 0 / 5.5%); }
+  .log-skel-head {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center;
+    min-height: 2.0625rem; padding: 0.375rem 1rem;
+    background: oklch(0.235 0 0); border-bottom: 1px solid oklch(1 0 0 / 12%);
+    box-shadow: 0 6px 12px -4px oklch(0.165 0 0 / 92%);
+    color: oklch(0.76 0 0); font: 600 0.78125rem/1.65 var(--font-mono);
+  }
+  .log-skel-lines { padding: 0.375rem 0 0.75rem; }
+  .log-skel-row { display: flex; align-items: center; min-height: 1.65em; padding-right: 1rem; }
+  .log-skel-gap { height: 1.15em; }
+  .log-skel-gutter { width: var(--gutter); flex: none; padding: 0 14px 0 10px; display: flex; justify-content: flex-end; }
+  .log-skel-num { height: 0.5rem; border-radius: 3px; background: var(--log-skel-gutter); }
+  .log-skel-bar {
+    height: 0.625rem; border-radius: 4px; flex: 0 1 auto;
+    background-color: var(--log-skel-bg);
+    background-image: linear-gradient(100deg, var(--log-skel-bg) 38%, var(--log-skel-hi) 50%, var(--log-skel-bg) 62%);
+    background-size: 280% 100%; background-position: 100% 0;
+    animation: skel-sheen 1.85s cubic-bezier(.4, 0, .2, 1) infinite;
+    animation-delay: var(--skel-delay, 0ms);
+  }
+  .log-skel-bar.indent { margin-left: 1.25rem; }
   .f1 { font-weight: 700; } .f2 { opacity: .84; } .f3 { font-style: italic; } .f4 { text-decoration: underline; }
   .c0 { color: oklch(0.70 0 0); } .c1 { color: oklch(0.73 0.19 22.216); } .c2 { color: oklch(0.765 0.177 163.223); } .c3 { color: oklch(0.828 0.189 84.429); }
   .c4 { color: oklch(0.707 0.165 254.624); } .c5 { color: oklch(0.74 0.238 322.16); } .c6 { color: oklch(0.789 0.154 211.53); } .c7 { color: oklch(0.87 0 0); }
@@ -539,7 +660,8 @@
     .log-step-select { display: none; }
   }
   @media (min-width: 721px) and (max-width: 1120px) {
-    .fleet > .machine:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .fleet > .machine:last-child:nth-child(odd),
+    .skel-grid > .skel-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
   }
   @media (min-width: 721px) and (max-width: 980px) {
     .runs { table-layout: fixed; }
@@ -566,7 +688,11 @@
     .quota-pill { padding-inline: 0.625rem; font-size: 0.75rem; }
     .quota-detail { display: none; }
     .jump-target { scroll-margin-top: 7.5rem; }
-    .machine { padding: 1.25rem; }
+    .machine, .skel-card { padding: 1.25rem; }
+    .skel-filters .skel-filter { width: 100%; }
+    .run-skel .side { display: none; }
+    .r-skel-logs .log-cluster { display: none; }
+    .r-skel-logs .r-skel-m-menu { display: inline-flex; }
     .waiting { grid-template-columns: minmax(0, 1fr); padding: 1.25rem; }
     .waiting > div:first-child { display: flex; align-items: baseline; gap: 0.375rem; }
     .q-actions { justify-content: flex-start; margin-top: 0.625rem; }
@@ -613,6 +739,8 @@
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+    .skel, .log-skel-bar, .step.step-pending .t { background-image: none; }
+    .runs-box[data-loading="true"]::before { opacity: .45; transform: none; }
   }
   @media (prefers-reduced-transparency: reduce) {
     .bar { background: var(--background); }
@@ -620,7 +748,8 @@
   }
   @media (forced-colors: active) {
     .lamp, .brand-mark, .segs i.done, .segs i.now, .meter i { forced-color-adjust: none; }
-    .machine, .bay, .guard, .state, .quota-pill, .route li, .meter { border: 1px solid; }
+    .machine, .skel-card, .bay, .skel-bay, .guard, .state, .quota-pill, .route li, .meter, .skel-meter, .skel, .log-skel-bar, .step.step-pending .t, .detail-err { border: 1px solid; }
+    .btn[aria-busy="true"]::before { border-color: GrayText; border-top-color: CanvasText; }
   }
 </style>
 </head>
@@ -646,10 +775,101 @@
   <div id="view-fleet">
     <h1 class="sr" id="fleet-title" tabindex="-1">Build machines</h1>
 
-    <div id="loading-skel" class="skel-grid" aria-label="Loading machines">
-      <div class="skel-card"><div class="skel-line lg"></div><div class="skel-line md"></div><div class="skel-line box"></div><div class="skel-line"></div></div>
-      <div class="skel-card"><div class="skel-line lg"></div><div class="skel-line md"></div><div class="skel-line box"></div><div class="skel-line"></div></div>
-      <div class="skel-card"><div class="skel-line lg"></div><div class="skel-line md"></div><div class="skel-line box"></div><div class="skel-line"></div></div>
+    <div id="loading-skel" class="fleet-skel" role="status" aria-busy="true" aria-label="Loading dashboard">
+      <div class="skel-grid" aria-hidden="true">
+        <div class="skel-card" style="--skel-delay: 0ms">
+          <div class="skel-m-head">
+            <div class="skel-m-id"><span class="skel" style="height: 1.5rem; width: min(9.5rem, 46%)"></span><span class="skel" style="height: 0.875rem; width: min(13.5rem, 62%)"></span></div>
+            <div class="skel-m-right"><span class="skel skel-pill" style="width: 4.25rem; height: 1.625rem"></span><span class="skel skel-circle" style="width: 1.375rem; height: 1.375rem; opacity: .5"></span></div>
+          </div>
+          <div class="vitals">
+            <div class="vital">
+              <div class="top">
+                <div class="skel-v-col"><span class="skel" style="width: 2.25rem; height: 0.75rem"></span><span class="skel" style="width: 3.5rem; height: 1.375rem"></span></div>
+                <svg class="skel-trace" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="98" x2="100" y2="98"/><path d="M0,74 C22,70 36,52 55,58 C74,64 84,48 100,52"/></svg>
+              </div>
+              <div class="skel-meter"><i class="skel" style="width: 34%"></i></div>
+            </div>
+            <div class="vital">
+              <div class="top">
+                <div class="skel-v-col"><span class="skel" style="width: 3.25rem; height: 0.75rem"></span><span class="skel" style="width: 4.75rem; height: 1.375rem"></span></div>
+              </div>
+              <div class="skel-meter"><i class="skel" style="width: 48%"></i></div>
+            </div>
+            <div class="chips"><span class="skel" style="width: 5.5rem; height: 0.8125rem"></span><span class="skel" style="width: 4.25rem; height: 0.8125rem"></span></div>
+          </div>
+          <div class="bays"><div class="skel-bay"><span class="skel" style="width: min(11rem, 48%); height: 0.875rem"></span></div></div>
+        </div>
+        <div class="skel-card" style="--skel-delay: 110ms">
+          <div class="skel-m-head">
+            <div class="skel-m-id"><span class="skel" style="height: 1.5rem; width: min(8.5rem, 42%)"></span><span class="skel" style="height: 0.875rem; width: min(14.5rem, 66%)"></span></div>
+            <div class="skel-m-right"><span class="skel skel-pill" style="width: 4.75rem; height: 1.625rem"></span><span class="skel skel-circle" style="width: 1.375rem; height: 1.375rem; opacity: .5"></span></div>
+          </div>
+          <div class="vitals">
+            <div class="vital">
+              <div class="top">
+                <div class="skel-v-col"><span class="skel" style="width: 2.25rem; height: 0.75rem"></span><span class="skel" style="width: 3.25rem; height: 1.375rem"></span></div>
+                <svg class="skel-trace" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="98" x2="100" y2="98"/><path d="M0,66 C20,62 40,70 60,54 C78,42 88,58 100,56"/></svg>
+              </div>
+              <div class="skel-meter"><i class="skel" style="width: 26%"></i></div>
+            </div>
+            <div class="vital">
+              <div class="top">
+                <div class="skel-v-col"><span class="skel" style="width: 3.25rem; height: 0.75rem"></span><span class="skel" style="width: 4.5rem; height: 1.375rem"></span></div>
+              </div>
+              <div class="skel-meter"><i class="skel" style="width: 58%"></i></div>
+            </div>
+            <div class="chips"><span class="skel" style="width: 6.25rem; height: 0.8125rem"></span><span class="skel" style="width: 4.75rem; height: 0.8125rem"></span></div>
+          </div>
+          <div class="bays"><div class="skel-bay"><span class="skel" style="width: min(12rem, 52%); height: 0.875rem"></span></div></div>
+        </div>
+        <div class="skel-card" style="--skel-delay: 220ms">
+          <div class="skel-m-head">
+            <div class="skel-m-id"><span class="skel" style="height: 1.5rem; width: min(10.5rem, 48%)"></span><span class="skel" style="height: 0.875rem; width: min(12.5rem, 56%)"></span></div>
+            <div class="skel-m-right"><span class="skel skel-pill" style="width: 4.5rem; height: 1.625rem"></span><span class="skel skel-circle" style="width: 1.375rem; height: 1.375rem; opacity: .5"></span></div>
+          </div>
+          <div class="vitals">
+            <div class="vital">
+              <div class="top">
+                <div class="skel-v-col"><span class="skel" style="width: 2.25rem; height: 0.75rem"></span><span class="skel" style="width: 3.75rem; height: 1.375rem"></span></div>
+                <svg class="skel-trace" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="98" x2="100" y2="98"/><path d="M0,78 C24,72 44,64 62,68 C80,72 88,60 100,64"/></svg>
+              </div>
+              <div class="skel-meter"><i class="skel" style="width: 41%"></i></div>
+            </div>
+            <div class="vital">
+              <div class="top">
+                <div class="skel-v-col"><span class="skel" style="width: 3.25rem; height: 0.75rem"></span><span class="skel" style="width: 5rem; height: 1.375rem"></span></div>
+              </div>
+              <div class="skel-meter"><i class="skel" style="width: 44%"></i></div>
+            </div>
+            <div class="chips"><span class="skel" style="width: 5rem; height: 0.8125rem"></span><span class="skel" style="width: 5.75rem; height: 0.8125rem"></span></div>
+          </div>
+          <div class="bays"><div class="skel-bay"><span class="skel" style="width: min(10.5rem, 44%); height: 0.875rem"></span></div></div>
+        </div>
+      </div>
+
+      <div aria-hidden="true">
+        <div class="sec-head">
+          <span class="skel-sec-title">Runs</span>
+          <div class="filters skel-filters">
+            <span class="skel-control skel-filter"><span class="skel" style="width: 3.75rem; height: 0.75rem; --skel-delay: 40ms"></span></span>
+            <span class="skel-control skel-filter"><span class="skel" style="width: 4.25rem; height: 0.75rem; --skel-delay: 110ms"></span></span>
+            <span class="skel-control skel-filter"><span class="skel" style="width: 4.75rem; height: 0.75rem; --skel-delay: 180ms"></span></span>
+          </div>
+        </div>
+        <div class="runs-box" data-loading="true">
+          <table class="runs">
+            <thead><tr><th scope="col">Result</th><th scope="col">Repository</th><th scope="col">Branch or PR</th><th scope="col">Machine</th><th scope="col" class="n">Duration</th><th scope="col" class="n">Age</th></tr></thead>
+            <tbody>
+              <tr class="skel-row" style="--skel-delay: 0ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 10.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 6.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
+              <tr class="skel-row" style="--skel-delay: 60ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.25rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 12.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 8.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 3.125rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td></tr>
+              <tr class="skel-row" style="--skel-delay: 120ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 4rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 9rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 5.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.25rem; height: 0.875rem"></span></td></tr>
+              <tr class="skel-row" style="--skel-delay: 180ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 11.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 9.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.5rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 3rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
+              <tr class="skel-row" style="--skel-delay: 240ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.75rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 10rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 7rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <div id="state-panel" class="state-panel" hidden>
@@ -682,6 +902,13 @@
         <table class="runs" aria-labelledby="recent-title">
           <thead><tr><th scope="col">Result</th><th scope="col">Repository</th><th scope="col">Branch or PR</th><th scope="col">Machine</th><th scope="col" class="n">Duration</th><th scope="col" class="n">Age</th></tr></thead>
           <tbody id="recent"></tbody>
+          <tbody id="recent-skel" hidden aria-hidden="true">
+            <tr class="skel-row" style="--skel-delay: 0ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 10.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 6.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
+            <tr class="skel-row" style="--skel-delay: 60ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.25rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 12.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 8.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 3.125rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td></tr>
+            <tr class="skel-row" style="--skel-delay: 120ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 4rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 9rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 5.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.25rem; height: 0.875rem"></span></td></tr>
+            <tr class="skel-row" style="--skel-delay: 180ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 11.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 9.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.5rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 3rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
+            <tr class="skel-row" style="--skel-delay: 240ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.75rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 10rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 7rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
+          </tbody>
         </table>
         <div class="more" id="recent-more" hidden>
           <span id="recent-meta"></span>
@@ -1723,7 +1950,10 @@ async function fetchRunsPage(append = false) {
   historyPage.loading = true;
   historyPage.error = null;
   historyPage.lastAppend = doAppend;
-  $("recent-more-btn").setAttribute("aria-busy", "true");
+  if (doAppend) {
+    $("recent-more-btn").setAttribute("aria-busy", "true");
+    setText($("recent-more-btn"), "Loading...");
+  }
   renderRecent();
   try {
     const qs = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
@@ -1760,6 +1990,7 @@ async function fetchRunsPage(append = false) {
     if (myReq === historyPage.reqId) {
       historyPage.loading = false;
       $("recent-more-btn").removeAttribute("aria-busy");
+      setText($("recent-more-btn"), "Load more");
       renderRecent();
     }
   }
@@ -1909,9 +2140,16 @@ function renderRecent() {
   }
 
   const anyRunsExist = liveAll.length > 0 || store.totalCompletedRuns > 0 || historyPage.total > 0;
+  const isFilterLoading = historyPage.loading && !historyPage.lastAppend;
+  const showTableSkel = visible.length === 0 && isFilterLoading;
   $("recent-filters").hidden = !anyRunsExist && !hasFilters;
   keyed($("recent"), visible, (r) => r.id, makeRow);
-  $("recent-box").hidden = !visible.length;
+  $("recent").hidden = showTableSkel;
+  $("recent").classList.toggle("is-refreshing", visible.length > 0 && isFilterLoading);
+  $("recent-skel").hidden = !showTableSkel;
+  $("recent-box").hidden = !visible.length && !showTableSkel;
+  setAttr($("recent-box"), "data-loading", isFilterLoading ? "true" : null);
+  setAttr($("recent-box"), "aria-busy", historyPage.loading ? "true" : null);
   const hasErr = Boolean(historyPage.error);
   const showFooter = visible.length > 0 && (hasErr || canLoadMore || totalKnown > visible.length || (historyPage.unsupported && liveAll.length >= 50));
   $("recent-more").hidden = !showFooter;
@@ -1923,16 +2161,14 @@ function renderRecent() {
   setText($("recent-meta"), historyPage.unsupported && liveAll.length >= 50
     ? `Showing ${visible.length} of latest ${liveAll.length} runs`
     : `Showing ${visible.length.toLocaleString()} of ${totalKnown.toLocaleString()} runs`);
-  $("recent-empty").hidden = visible.length > 0 || !store.loaded;
+  $("recent-empty").hidden = visible.length > 0 || showTableSkel || !store.loaded;
   $("recent-empty-retry").hidden = !hasErr || historyPage.loading;
   $("recent-clear").hidden = !hasFilters || historyPage.loading;
-  setText($("recent-empty-text"), historyPage.loading
-    ? "Loading runs..."
-    : hasErr
-      ? `Could not load runs: ${historyPage.error}`
-      : anyRunsExist
-        ? (historyPage.unsupported && liveAll.length >= 50 ? "No matches in the latest 50 runs" : "No matching runs")
-        : "No runs yet. Push a private repo with .ci.json.");
+  setText($("recent-empty-text"), hasErr
+    ? `Could not load runs: ${historyPage.error}`
+    : anyRunsExist
+      ? (historyPage.unsupported && liveAll.length >= 50 ? "No matches in the latest 50 runs" : "No matching runs")
+      : "No runs yet. Push a private repo with .ci.json.");
 }
 
 function formatQuotaMinutes(minutes) {
@@ -2257,7 +2493,7 @@ const ERROR_FOOTER = /^\s*(?:error:\s*(?:could not compile|test failed|aborting 
 const SECONDARY_ERROR_MARKER = /(\bnpm ERR!|^\s*(?:error:\s*(?:could not compile|test failed|aborting due to)\b|FAIL\s*$|FAIL\t))/;
 const isPrimaryError = (text) => ERROR_MARKER.test(text) && !ERROR_FOOTER.test(text);
 
-function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailure }) {
+function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailure, onUserInteract }) {
   let records = [], seen = new Set(), seenSynced = true, lines = [], styles = new Map();
   let steps = [], step = null, needle = "", onlyMatches = false, stderrOnly = false, wrapLines = true;
   let follow = true, completed = false, failedStep = null, note = "", frame = 0, pending = [], shownCount = 0;
@@ -2341,6 +2577,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
 
   let typing = 0;
   search.addEventListener("input", () => {
+    onUserInteract?.("search");
     clearTimeout(typing);
     typing = setTimeout(() => applySearch(search.value), 100);
   });
@@ -2355,7 +2592,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
     }
   });
   stepSelect.addEventListener("change", () => onStep(stepSelect.value === "" ? null : Number(stepSelect.value)));
-  followButton.addEventListener("click", () => setFollow(!follow));
+  followButton.addEventListener("click", () => { onUserInteract?.("view"); setFollow(!follow); });
   pane.addEventListener("scroll", () => {
     const atEnd = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 24;
     const movedUp = pane.scrollTop < lastTop - 2;
@@ -2416,7 +2653,10 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
       const target = lineEl(findLineByNum(selectedLine)) || pane.querySelector(`.ln[data-n="${selectedLine}"]`);
       if (target) { target.classList.add("selected"); selectedEl = target; }
     }
-    if (updateUrl) syncUrlState();
+    if (updateUrl) {
+      onUserInteract?.("line");
+      syncUrlState();
+    }
   }
   function scrollToLine(n) {
     setFollow(false);
@@ -2688,6 +2928,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
     if (hitLines.length) activateHit(0);
   }
   function toggleStderr() {
+    onUserInteract?.("view");
     if (!stderrOnly && preFilterScroll === null) preFilterScroll = pane.scrollTop;
     stderrOnly = !stderrOnly;
     setAttr(stderrBtn, "aria-pressed", String(stderrOnly));
@@ -2774,11 +3015,13 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
     if (earlierInfo.loading || !earlierInfo.canLoadMore || !onLoadEarlier) return;
     earlierInfo.loading = true;
     loadEarlierBtn.setAttribute("aria-busy", "true");
+    setText(loadEarlierBtn, "Loading...");
     try {
       await onLoadEarlier();
     } finally {
       earlierInfo.loading = false;
       loadEarlierBtn.removeAttribute("aria-busy");
+      setText(loadEarlierBtn, "Load earlier");
       renderEarlierBar();
     }
   }
@@ -3209,10 +3452,8 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
   function showNote() {
     noteEl.hidden = false;
     if (logStatus === "loading" && !lines.length) {
-      noteEl.replaceChildren(
-        h("div", { class: "log-skel", role: "status", "aria-label": "Loading log" },
-          h("i", { style: "width: 62%" }), h("i", { style: "width: 84%" }),
-          h("i", { style: "width: 48%" }), h("i", { style: "width: 74%" })));
+      const headLabel = step !== null && steps[step] ? stepTitle(step) : null;
+      noteEl.replaceChildren(makeLogSkeleton({ headLabel, statusRole: true }));
       return;
     }
     if (logStatus === "error" && !lines.length) {
@@ -3448,6 +3689,117 @@ function openShortcutsDialog() {
   else keysDialog.showModal();
 }
 
+const LOG_SKEL_SECTIONS = [
+  {
+    headWidth: "min(15rem, 54%)",
+    rows: [
+      { w: 52, n: "1.1rem" },
+      { w: 72, n: "1.1rem" },
+      { w: 38, n: "1.1rem" },
+      { w: 66, n: "1.35rem", indent: true },
+      { w: 80, n: "1.35rem", indent: true },
+      { w: 46, n: "1.35rem", indent: true },
+      { gap: true },
+      { w: 58, n: "1.35rem" },
+      { w: 84, n: "1.35rem" },
+      { w: 68, n: "1.6rem", indent: true },
+      { w: 42, n: "1.6rem", indent: true },
+    ],
+  },
+  {
+    headWidth: "min(12.5rem, 44%)",
+    rows: [
+      { w: 48, n: "1.6rem" },
+      { w: 74, n: "1.6rem" },
+      { w: 62, n: "1.6rem", indent: true },
+      { w: 78, n: "1.6rem", indent: true },
+      { gap: true },
+      { w: 54, n: "1.6rem" },
+      { w: 66, n: "1.6rem" },
+      { w: 40, n: "1.6rem" },
+    ],
+  },
+];
+function makeLogSkeleton({ headLabel = null, statusRole = false } = {}) {
+  let rowIdx = 0;
+  const sections = (headLabel ? [LOG_SKEL_SECTIONS[0]] : LOG_SKEL_SECTIONS).map((sec, secIdx) => {
+    const rows = sec.rows.map((spec) => {
+      if (spec.gap) return h("div", { class: "log-skel-gap", "aria-hidden": "true" });
+      const delay = `${Math.min(rowIdx * 38, 600)}ms`;
+      rowIdx += 1;
+      return h("div", { class: "log-skel-row", "aria-hidden": "true" },
+        h("span", { class: "log-skel-gutter" }, h("span", { class: "log-skel-num", style: `width: ${spec.n}` })),
+        h("span", { class: `log-skel-bar${spec.indent ? " indent" : ""}`, style: `width: ${spec.w}%; --skel-delay: ${delay}` }));
+    });
+    const head = h("div", { class: "log-skel-head", "aria-hidden": headLabel && secIdx === 0 ? null : "true" },
+      headLabel && secIdx === 0
+        ? headLabel
+        : h("span", { class: "log-skel-bar", style: `width: ${sec.headWidth}; height: 0.7rem; --skel-delay: ${secIdx * 240}ms` }));
+    return h("div", { class: "log-skel-sec" }, head, h("div", { class: "log-skel-lines" }, ...rows));
+  });
+  return h("div", {
+    class: "log-skel",
+    role: statusRole ? "status" : null,
+    "aria-label": statusRole ? "Loading log" : null,
+  }, ...sections);
+}
+function makeRunSkeleton() {
+  const stepWidths = [68, 84, 56, 74];
+  const steps = stepWidths.map((w, i) => h("li", { class: "r-skel-step", style: `--skel-delay: ${i * 65}ms` },
+    h("span", { class: "skel skel-circle", style: "width: 15px; height: 15px" }),
+    h("span", { class: "skel", style: `width: ${w}%; height: 0.875rem` }),
+    h("span", { class: "skel skel-pill", style: "width: 2rem; height: 0.75rem" })));
+  const routes = [7.5, 6.75, 8.25].map((w, i) => h("span", {
+    class: "skel",
+    style: `width: ${w}rem; height: 1.875rem; border-radius: var(--r-xl); --skel-delay: ${i * 75}ms`,
+  }));
+  const metaItems = [5.5, 6.5, 5.25, 4.75].map((w, i) => h("span", {
+    class: "skel",
+    style: `width: ${w}rem; height: 0.875rem; --skel-delay: ${i * 60}ms`,
+  }));
+  return h("div", { class: "run-skel", role: "status", "aria-busy": "true", "aria-label": "Loading run" },
+    h("div", { class: "r-head", "aria-hidden": "true" },
+      h("div", { class: "r-title" },
+        h("div", { class: "line" },
+          h("span", { class: "skel", style: "width: min(17rem, 62%); height: 1.625rem" }),
+          h("span", { class: "skel skel-pill", style: "width: 5.25rem; height: 1.75rem; --skel-delay: 80ms" }))),
+      h("div", { class: "r-actions" },
+        h("span", { class: "skel-control", style: "width: 7.5rem" },
+          h("span", { class: "skel", style: "width: 4.5rem; height: 0.75rem; --skel-delay: 100ms" })),
+        h("span", { class: "skel skel-pill", style: "width: 5.25rem; height: 2.25rem; --skel-delay: 160ms" }))),
+    h("div", { class: "meta r-skel-meta", "aria-hidden": "true" }, ...metaItems),
+    h("div", { class: "run-tabs r-skel-tabs", "aria-hidden": "true" },
+      h("span", { class: "r-skel-tab active" }, h("span", { class: "skel", style: "width: 2.25rem; height: 0.75rem" })),
+      h("span", { class: "r-skel-tab" }, h("span", { class: "skel", style: "width: 3.25rem; height: 0.75rem; --skel-delay: 80ms" })),
+      h("span", { class: "r-skel-tab" }, h("span", { class: "skel", style: "width: 2.75rem; height: 0.75rem; --skel-delay: 160ms" }))),
+    h("div", { class: "r-body", "aria-hidden": "true" },
+      h("div", { class: "side" },
+        h("section", { class: "side-steps" },
+          h("span", { class: "skel-side-title" }, "Steps"),
+          h("ol", { class: "steps" }, ...steps)),
+        h("section", { class: "side-route" },
+          h("span", { class: "skel-side-title" }, "Routing"),
+          h("div", { class: "r-skel-route" }, ...routes))),
+      h("section", { class: "logs r-skel-logs" },
+        h("div", { class: "log-tools" },
+          h("span", { class: "skel-control r-skel-search" },
+            h("span", { class: "skel", style: "width: 4rem; height: 0.75rem" })),
+          h("span", { class: "log-cluster" },
+            h("span", { class: "skel-control", style: "width: 4.25rem; justify-content: center" },
+              h("span", { class: "skel", style: "width: 2.25rem; height: 0.75rem; --skel-delay: 60ms" })),
+            h("span", { class: "skel-control sq" },
+              h("span", { class: "skel skel-circle", style: "width: 0.875rem; height: 0.875rem; --skel-delay: 100ms" })),
+            h("span", { class: "skel-control", style: "width: 4.5rem; justify-content: center" },
+              h("span", { class: "skel", style: "width: 2.5rem; height: 0.75rem; --skel-delay: 140ms" })),
+            h("span", { class: "skel-control sq" },
+              h("span", { class: "skel skel-circle", style: "width: 0.875rem; height: 0.875rem; --skel-delay: 180ms" })),
+            h("span", { class: "skel-control sq" },
+              h("span", { class: "skel skel-circle", style: "width: 0.875rem; height: 0.875rem; --skel-delay: 220ms" }))),
+          h("span", { class: "skel-control sq log-menu r-skel-m-menu" },
+            h("span", { class: "skel skel-circle", style: "width: 0.875rem; height: 0.875rem" }))),
+        h("div", { class: "log-pane" }, makeLogSkeleton()))));
+}
+
 /* ---------- Run inspector ---------- */
 
 let runView = null;
@@ -3471,7 +3823,8 @@ function openRun(id) {
     navigate(runPath(next.id));
   }, "Re-run queued") } }, icon("rerun"), "Re-run");
   const rerunBox = h("div", { class: "rerun" }, target, rerun);
-  let run = null, stepRecords = [], artifacts = [], filterStep = initialStep, alive = true, loading = false, again = false, liveStep = -1, targetTouched = false, revealed = false, soon = 0;
+  const cachedRun = store.runs.get(id) || historyPage.runs?.find((r) => r.id === id) || null;
+  let run = cachedRun, detailLoaded = false, detailError = "", stepTouched = false, searchTouched = false, lineTouched = false, viewTouched = false, stepRecords = [], artifacts = [], filterStep = initialStep, alive = true, loading = false, again = false, liveStep = -1, targetTouched = false, revealed = false, soon = 0;
   let initialLogsDone = false, earliestSeq = null, contiguousSeq = null, totalServerLines = 0, sseOpenedDuringInitial = false, initError = null, failLineNum = null, lastFailStripKey = "", emptyGapRetried = false;
   const receivedSeqs = new Set();
 
@@ -3560,14 +3913,23 @@ function openRun(id) {
     onLoadEarlier: loadEarlierLogs,
     onRetryLogs: () => retryLogsOnly(),
     onJumpFailure: jumpToFailure,
+    onUserInteract(kind) {
+      if (kind === "search") searchTouched = true;
+      else if (kind === "line") lineTouched = true;
+      else viewTouched = true;
+    },
   });
   const actions = h("div", { class: "r-actions" }, rerunBox, github.root, cancel.root);
   const headerEl = h("header", { class: "r-head" }, h("div", { class: "r-title" }, h("div", { class: "line" }, heading, verdict), summary), actions);
+  const detailErrText = h("span");
+  const detailErrRetry = h("button", { type: "button", class: "btn", on: { click: () => { if (live.expired) location.reload(); else load(false); } } }, "Retry");
+  const detailErrBar = h("div", { class: "detail-err", hidden: true, role: "alert" },
+    h("span", null, icon("shield"), detailErrText),
+    detailErrRetry);
   const body = h("div", { class: "r-body" }, h("div", { class: "side" }, stepsBox, filesBox, routeBox), log.node, queuedPanel);
 
-  // Unified loading skeleton & centered error panel (matches Fleet).
-  const runSkel = h("div", { class: "skel-card", "aria-label": "Loading run" },
-    h("div", { class: "skel-line lg" }), h("div", { class: "skel-line md" }), h("div", { class: "skel-line box" }));
+  // Anatomical run inspector skeleton & centered error panel (matches Fleet).
+  const runSkel = makeRunSkeleton();
   const errIcon = h("span"), errTitle = h("h2"), errDesc = h("p");
   const errRetry = h("button", { type: "button", class: "btn main", on: { click: () => { if (live.expired) location.reload(); else load(false); } } }, "Retry");
   const errPanel = h("div", { class: "state-panel", hidden: true }, errIcon, errTitle, errDesc,
@@ -3575,9 +3937,10 @@ function openRun(id) {
 
   root.replaceChildren(
     h("a", { class: "back", href: fleetQuery ? `/${fleetQuery}` : "/", "data-route": true, "data-back": true }, icon("back"), "Back"),
-    runSkel, errPanel, headerEl, meta, runTabs, body);
+    runSkel, errPanel, headerEl, meta, detailErrBar, runTabs, body);
 
   function chooseStep(index, { fromTap = false } = {}) {
+    stepTouched = true;
     const prevTab = root.dataset.tab;
     filterStep = index;
     const stepRec = index !== null ? mergedSteps().find((s) => s.stepIndex === index) : null;
@@ -3588,7 +3951,7 @@ function openRun(id) {
   }
 
   function updateFailureStrip() {
-    if (!run || run.status !== "completed" || (run.conclusion !== "failure" && run.conclusion !== "timed_out")) {
+    if (!run || !detailLoaded || run.status !== "completed" || (run.conclusion !== "failure" && run.conclusion !== "timed_out")) {
       if (lastFailStripKey !== "none") {
         lastFailStripKey = "none";
         failLineNum = null;
@@ -3651,6 +4014,8 @@ function openRun(id) {
       initialLogsDone = true;
       advanceContiguous();
       log.setLogStatus("ready");
+      updateFailureStrip();
+      settleFirstView();
       if (receivedSeqs.size > 0 && (contiguousSeq !== null || !emptyGapRetried)) {
         if (contiguousSeq === null) emptyGapRetried = true;
         load(true);
@@ -3696,6 +4061,8 @@ function openRun(id) {
     initialLogsDone = true;
     advanceContiguous();
     log.setLogStatus("ready");
+    updateFailureStrip();
+    settleFirstView();
     if (receivedSeqs.size > 0 && (contiguousSeq !== null || !emptyGapRetried)) {
       if (contiguousSeq === null) emptyGapRetried = true;
       load(true);
@@ -3748,7 +4115,8 @@ function openRun(id) {
     const logsStartedAt = now();
     initError = null;
     if (!run) { runSkel.hidden = false; errPanel.hidden = true; }
-    const logs = (isReconnect ? catchUpLogs() : loadInitialLogs()).catch((err) => {
+    else if (!detailLoaded && detailError) { detailError = ""; draw(); }
+    const logs = (isReconnect || initialLogsDone ? catchUpLogs() : loadInitialLogs()).catch((err) => {
       if (alive) log.setLogStatus("error", err?.message || "Log did not load");
     });
     try {
@@ -3757,6 +4125,8 @@ function openRun(id) {
       run = detail.run;
       stepRecords = detail.steps;
       artifacts = detail.artifacts;
+      detailLoaded = true;
+      detailError = "";
       initError = null;
       if (store.loaded) store.runs.set(run.id, run);
       draw();
@@ -3770,10 +4140,12 @@ function openRun(id) {
       }
     } catch (error) {
       if (!alive) return;
-      if (!run) {
+      const missing = error.status === 404 || error.status === 400;
+      const expired = live.expired || error.status === 401;
+      if (!run || (!detailLoaded && (missing || expired))) {
+        run = null;
+        detailError = "";
         initError = error;
-        const missing = error.status === 404 || error.status === 400;
-        const expired = live.expired || error.status === 401;
         errPanel.dataset.tone = expired ? "warn" : "bad";
         errIcon.replaceChildren(icon(expired ? "shield" : missing ? "cross" : "off"));
         setText(errTitle, expired ? "Sign-in expired" : missing ? "Run not found" : "Broker unreachable");
@@ -3785,7 +4157,10 @@ function openRun(id) {
         setText(errRetry, expired ? "Sign in again" : "Retry");
         errRetry.hidden = missing;
         renderBanner();
-      } else if (error.status !== 0) toast(error.message, true);
+      } else {
+        if (!detailLoaded) detailError = error.message || "Broker unreachable";
+        if (error.status !== 0) toast(error.message, true);
+      }
       draw();
     } finally {
       loading = false;
@@ -3806,17 +4181,28 @@ function openRun(id) {
       run = detail.run;
       stepRecords = detail.steps;
       artifacts = detail.artifacts;
+      detailLoaded = true;
+      detailError = "";
       store.runs.set(run.id, run);
       scheduleRender();
     } catch { /* the next event or reconnect tries again */ }
   }
+  const hasInitialUrlState = initialStep !== null || Boolean(initialQuery) || initialLine !== null;
   function settleFirstView() {
     if (revealed || !run || !initialLogsDone) return;
-    revealed = true;
-    if (initialStep !== null || initialQuery || initialLine !== null) {
-      log.applyInitialUrlState(initialStep, initialQuery, initialLine);
+    if (hasInitialUrlState) {
+      revealed = true;
+      const applyStep = stepTouched ? null : initialStep;
+      const applyQuery = searchTouched ? "" : initialQuery;
+      const applyLine = lineTouched ? null : initialLine;
+      if (applyStep !== null || applyQuery || applyLine !== null) {
+        log.applyInitialUrlState(applyStep, applyQuery, applyLine);
+      }
       return;
     }
+    if (stepTouched || searchTouched || lineTouched || viewTouched) { revealed = true; return; }
+    if (!detailLoaded) return;
+    revealed = true;
     if (run.status !== "completed") {
       if (log.isFollowing()) log.toEnd();
       return;
@@ -3832,6 +4218,11 @@ function openRun(id) {
       byIndex.get(i) || { stepIndex: i, command: run.steps[i] || "", exitCode: null, startedAt: null, finishedAt: null, durationMs: null });
   }
   function stepLook(s) {
+    if (!detailLoaded && run.status !== "queued") {
+      return detailError
+        ? { tone: "off", icon: "dash", note: "Status unavailable", showNote: true }
+        : { tone: "off", icon: "ring", note: "Loading step status", pending: true };
+    }
     if (s.finishedAt || typeof s.exitCode === "number") {
       if (typeof s.exitCode !== "number") return { tone: "off", icon: "dash", note: "Stopped", showNote: true };
       return s.exitCode === 0 ? { tone: "ok", icon: "check", note: "Exit 0" } : { tone: "bad", icon: "cross", note: `Exit ${s.exitCode}`, loud: true, showNote: true };
@@ -3845,12 +4236,14 @@ function openRun(id) {
     if (!run) return;
     const allSteps = mergedSteps();
     setText(tabBtns.steps, `Steps (${allSteps.length})`);
+    setAttr(stepList, "aria-busy", !detailLoaded && !detailError && run.status !== "queued" ? "true" : null);
     keyed(stepList, allSteps, (s) => s.stepIndex, (first) => {
       const cmd = h("span", { class: "cmd mono" }), time = h("span", { class: "t" }), sub = h("span", { class: "sub" });
       const button = h("button", { type: "button", class: "step", on: { click: () => chooseStep(filterStep === first.stepIndex ? null : first.stepIndex, { fromTap: true }) } },
         cmd, time, sub);
       return { node: h("li", null, button), update(s) {
         const look = stepLook(s);
+        button.classList.toggle("step-pending", Boolean(look.pending));
         setAttr(button, "data-tone", look.tone);
         setAttr(button, "aria-pressed", String(filterStep === s.stepIndex));
         setIcon(button, look.icon);
@@ -3860,7 +4253,8 @@ function openRun(id) {
         setAttr(sub, "class", look.showNote ? "sub" : "sr");
         setAttr(sub, "data-tone", look.loud ? look.tone : null);
         const from = ms(s.startedAt), to = ms(s.finishedAt);
-        if (typeof s.durationMs === "number") setFixed(time, duration(s.durationMs));
+        if (look.pending) setFixed(time, "");
+        else if (typeof s.durationMs === "number") setFixed(time, duration(s.durationMs));
         else if (from && to) setFixed(time, duration(to - from));
         else if (from && run.status === "running") setClock(time, "up", from);
         else setFixed(time, "");
@@ -3872,7 +4266,16 @@ function openRun(id) {
     runSkel.hidden = Boolean(run || initError);
     errPanel.hidden = Boolean(run || !initError);
     for (const part of [headerEl, meta, runTabs, body]) part.hidden = !run;
-    if (!run) return;
+    if (!run) {
+      detailErrBar.hidden = true;
+      if (initError) setText(document.querySelector("title"), "ci-router");
+      return;
+    }
+    detailErrBar.hidden = !detailError;
+    if (detailError) {
+      setText(detailErrText, `Could not load step status or artifacts: ${detailError}`);
+      setText(detailErrRetry, live.expired ? "Sign in again" : "Retry");
+    }
     const look = verdictOf(run);
     setText(heading, run.repoFullName);
     setAttr(verdict, "data-tone", look.tone);
@@ -3958,7 +4361,8 @@ function openRun(id) {
     updateFailureStrip();
   }
 
-  for (const part of [headerEl, meta, runTabs, body]) part.hidden = true;
+  if (run) draw();
+  else for (const part of [headerEl, meta, runTabs, body]) part.hidden = true;
   runView = {
     id, heading,
     render: draw,
@@ -4047,6 +4451,7 @@ function showRoute(moveFocus) {
   let id = null;
   if (match) { try { id = decodeURIComponent(match[1]); } catch { id = match[1]; } }
   if (runView && runView.id !== id) { runView.close(); runView = null; }
+  document.documentElement.classList.remove("ci-route-run");
   $("view-fleet").hidden = Boolean(id);
   $("view-run").hidden = !id;
   if (id) {
