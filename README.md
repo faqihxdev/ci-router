@@ -1,4 +1,4 @@
-# <img src="docs/assets/logo.svg" width="24" height="24" alt="" /> ci-router
+# <img src="docs/assets/logo.svg" width="24" height="24" alt="" /> CI Router
 
 Single-binary Rust CI broker, outbound worker daemon, live dashboard, and CLI that routes private repository checks and post-check deploys across your own Linux, macOS, and Windows machines with opt-in GitHub Hosted overflow.
 
@@ -10,7 +10,7 @@ Private repositories run with zero GitHub Actions minutes; the broker ignores pu
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.webp" />
   <source media="(prefers-color-scheme: light)" srcset="docs/images/demo-light.webp" />
-  <img alt="ci-router live dashboard showing fleet vitals, monthly savings and GitHub quota pills, active runs across vps-1, mac-1, and win-1, and the live run inspector with streamed logs and per-machine routing reasons" src="docs/images/demo-light.webp" />
+  <img alt="CI Router live dashboard showing fleet vitals, monthly savings and GitHub quota pills, active runs across vps-1, mac-1, and win-1, and the live run inspector with streamed logs and per-machine routing reasons" src="docs/images/demo-light.webp" />
 </picture>
 
 ## Architecture
@@ -20,7 +20,7 @@ A private GitHub App sends HMAC-verified webhooks to the Rust broker on `127.0.0
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/images/architecture-light.svg" />
-  <img alt="ci-router architecture: private GitHub App webhooks enter the Rust broker on 127.0.0.1:43874 with SQLite, which dispatches jobs over outbound WebSockets through worker isolation boundaries to Linux, macOS, and Windows workers, releases XChaCha20-Poly1305 secrets only to authorized deploys, gates opt-in GitHub Actions overflow by quota reserve, serves the authenticated dashboard and CLI, and sends optional webhook alerts and PostHog errors" src="docs/images/architecture-light.svg" />
+  <img alt="CI Router architecture: private GitHub App webhooks enter the Rust broker on 127.0.0.1:43874 with SQLite, which dispatches jobs over outbound WebSockets through worker isolation boundaries to Linux, macOS, and Windows workers, releases XChaCha20-Poly1305 secrets only to authorized deploys, gates opt-in GitHub Actions overflow by quota reserve, serves the authenticated dashboard and CLI, and sends optional webhook alerts and PostHog errors" src="docs/images/architecture-light.svg" />
 </picture>
 
 ## Engineering highlights

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 600" width="1280" height="600" role="img" aria-labelledby="cr-d-title cr-d-desc">
-  <title id="cr-d-title">ci-router architecture (dark theme)</title>
-  <desc id="cr-d-desc">A private GitHub App sends HMAC-verified webhooks to the Rust ci-router broker on 127.0.0.1:43874 with SQLite state. The broker ignores public repositories and fork pull requests, routes jobs by tier, OS, tools, and machine guards over outbound authenticated WebSockets to isolated workers on Linux, macOS, and Windows, decrypts XChaCha20-Poly1305 secrets solely for authorized post-check deploys, optionally triggers GitHub Actions workflow_dispatch overflow within quota reserves, serves the live dashboard and CLI behind Cloudflare Access or bearer auth, and sends optional webhook alerts and PostHog errors.</desc>
+  <title id="cr-d-title">CI Router architecture (dark theme)</title>
+  <desc id="cr-d-desc">A private GitHub App sends HMAC-verified webhooks to the Rust CI Router broker on 127.0.0.1:43874 with SQLite state. The broker ignores public repositories and fork pull requests, routes jobs by tier, OS, tools, and machine guards over outbound authenticated WebSockets to isolated workers on Linux, macOS, and Windows, decrypts XChaCha20-Poly1305 secrets solely for authorized post-check deploys, optionally triggers GitHub Actions workflow_dispatch overflow within quota reserves, serves the live dashboard and CLI behind Cloudflare Access or bearer auth, and sends optional webhook alerts and PostHog errors.</desc>
   <defs>
     <marker id="cr-d-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -43,7 +43,7 @@
   <g transform="translate(36, 21.5) scale(0.44)" fill="none">
     <path d="M9.18 43.65A1.5 1.5 0 0 0 9.64 46.25L36.59 55.23A2 2 0 0 0 38.46 54.9L54.82 41.99A1.5 1.5 0 0 0 54.36 39.39L27.41 30.4A2 2 0 0 0 25.54 30.73Z" fill="url(#cr-d-lg-d2)"/><g clip-path="url(#cr-d-lg-c2)"><path d="M9.18 43.65A1.5 1.5 0 0 0 9.64 46.25L36.59 55.23A2 2 0 0 0 38.46 54.9L54.82 41.99A1.5 1.5 0 0 0 54.36 39.39L27.41 30.4A2 2 0 0 0 25.54 30.73Z" fill="url(#cr-d-lg-p2)"/><g shape-rendering="crispEdges"><path d="M37.22 42.52L34.81 49.74L5.23 39.88L7 34.55Z" fill="url(#cr-d-lg-s2)"/><path d="M37.22 42.52L41.94 48.49L60.48 33.85L57 29.45Z" fill="url(#cr-d-lg-t2)"/><path d="M37.22 42.52L34.81 49.74A7.61 7.61 0 0 0 41.94 48.49Z" fill="url(#cr-d-lg-u2)"/></g><path d="M7 45.37L37.28 44.52L37.22 42.52L26.39 30.06Z" fill="url(#cr-d-lg-r2)"/><path d="M9.77 45.85L36.72 54.83A1.58 1.58 0 0 0 38.2 54.57L54.56 41.66" stroke="url(#cr-d-lg-e2)" stroke-width="0.4"/></g><path d="M9.18 32.83A1.5 1.5 0 0 0 9.64 35.43L36.59 44.41A2 2 0 0 0 38.46 44.09L54.82 31.17A1.5 1.5 0 0 0 54.36 28.57L27.41 19.59A2 2 0 0 0 25.54 19.91Z" fill="url(#cr-d-lg-d1)"/><g clip-path="url(#cr-d-lg-c1)"><path d="M9.18 32.83A1.5 1.5 0 0 0 9.64 35.43L36.59 44.41A2 2 0 0 0 38.46 44.09L54.82 31.17A1.5 1.5 0 0 0 54.36 28.57L27.41 19.59A2 2 0 0 0 25.54 19.91Z" fill="url(#cr-d-lg-p1)"/><g shape-rendering="crispEdges"><path d="M37.22 31.7L34.81 38.92L5.23 29.06L7 23.73Z" fill="url(#cr-d-lg-s1)"/><path d="M37.22 31.7L41.94 37.67L60.48 23.04L57 18.63Z" fill="url(#cr-d-lg-t1)"/><path d="M37.22 31.7L34.81 38.92A7.61 7.61 0 0 0 41.94 37.67Z" fill="url(#cr-d-lg-u1)"/></g><path d="M7 34.55L37.28 33.7L37.22 31.7L26.39 19.24Z" fill="url(#cr-d-lg-r1)"/><path d="M9.77 35.03L36.72 44.02A1.58 1.58 0 0 0 38.2 43.76L54.56 30.84" stroke="url(#cr-d-lg-e1)" stroke-width="0.4"/></g><path d="M9.18 22.01A1.5 1.5 0 0 0 9.64 24.61L36.59 33.6A2 2 0 0 0 38.46 33.27L54.82 20.35A1.5 1.5 0 0 0 54.36 17.75L27.41 8.77A2 2 0 0 0 25.54 9.1Z" fill="url(#cr-d-lg-d0)"/><g clip-path="url(#cr-d-lg-c0)"><path d="M9.77 24.21L36.72 33.2A1.58 1.58 0 0 0 38.2 32.94L54.56 20.02" stroke="url(#cr-d-lg-e0)" stroke-width="0.4"/></g>
   </g>
-  <text x="72" y="42" fill="#fafafa" font-size="18" font-weight="600">ci-router architecture</text>
+  <text x="72" y="42" fill="#fafafa" font-size="18" font-weight="600">CI Router architecture</text>
   <text x="40" y="68" class="caption">Private repositories only. Checks stay secret-free in isolated workspaces; encrypted deploy secrets unlock only on authorized pushes.</text>
 
   <circle cx="905" cy="36" r="4" fill="#51a2ff"/>
@@ -86,7 +86,7 @@
 
   <rect class="raised" x="365" y="148" width="270" height="128" rx="10"/>
   <circle cx="389" cy="176" r="4.5" fill="#3b82f6"/>
-  <text class="name" x="403" y="182">ci-router broker</text>
+  <text class="name" x="403" y="182">CI Router broker</text>
   <text class="detail mono" x="385" y="210">127.0.0.1:43874 · SQLite</text>
   <text class="caption" x="385" y="236">Tier, OS, tool &amp; guard router</text>
   <text class="caption" x="385" y="256">Tested-tree skip · billing guard</text>

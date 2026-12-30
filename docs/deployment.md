@@ -1,4 +1,4 @@
-# Deploy ci-router
+# Deploy CI Router
 
 The supplied rollout installs a Linux broker and light worker behind Nginx. It can also update a macOS worker over SSH and a Windows worker on the machine running PowerShell. Use one deployment at a time. Linux builds share a staging directory.
 

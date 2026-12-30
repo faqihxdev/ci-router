@@ -1,4 +1,4 @@
-# ci-router
+# CI Router
 
 One Rust binary runs the broker, outbound workers and operator CLI. The broker routes private repository checks to Linux, macOS or Windows workers. Repositories can opt into GitHub-hosted overflow.
 

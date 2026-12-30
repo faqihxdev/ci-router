@@ -1,4 +1,4 @@
-# Set up ci-router
+# Set up CI Router
 
 Work from the ci-router checkout. Read [deployment](deployment.md) and [security](../SECURITY.md) before preparing files. Keep the first job free of deploy steps.
 

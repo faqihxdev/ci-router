@@ -1684,7 +1684,7 @@ impl BrokerState {
                         stored.record.ref_name,
                         STALLED_QUEUE_ALERT_MINUTES
                     );
-                    self.send_notify_hub("ci-router stalled queue", &msg);
+                    self.send_notify_hub("CI Router stalled queue", &msg);
                 }
             }
         }
@@ -2579,7 +2579,7 @@ impl BrokerState {
             "Worker '{worker_id}' disconnected mid-job; interrupted runs: {}",
             ids.join(", ")
         );
-        self.send_notify_hub("ci-router worker disconnected mid-job", &message);
+        self.send_notify_hub("CI Router worker disconnected mid-job", &message);
     }
 
     /// Ends the reconnect grace period of deploys the worker still runs, and tells it to stop
