@@ -157,7 +157,7 @@ pub fn build_check_run_update(
     };
 
     let title = match run.status {
-        RunStatus::Queued => format!("{machine_badge} Queued on ci-router"),
+        RunStatus::Queued => format!("{machine_badge} Queued on CI Router"),
         RunStatus::Running => format!("{machine_badge} Running checks"),
         RunStatus::Completed => match run.conclusion {
             Some(RunConclusion::Success) => format!("{machine_badge} Checks passed"),

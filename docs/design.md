@@ -1,4 +1,4 @@
-# How ci-router runs a check
+# How CI Router runs a check
 
 The GitHub App sends a signed webhook to the broker. The broker ignores public repositories and fork pull requests. For a private repository it reads `.ci.json` at the requested commit, creates a GitHub Check Run and queues the work. A worker connects outbound to `wss://ci.example.com/ws/worker`. Each worker has its own bearer token. The broker stores its SHA-256 digest.
 

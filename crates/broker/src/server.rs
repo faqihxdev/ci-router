@@ -50,8 +50,8 @@ pub const EMBEDDED_UI_HTML: &str = include_str!("../ui/index.html");
 
 pub const FALLBACK_UI_HTML: &str = r#"<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>ci-router</title></head>
-<body><h1>ci-router broker</h1><p>Dashboard UI bundle not embedded.</p></body>
+<head><meta charset="utf-8"><title>CI Router</title></head>
+<body><h1>CI Router broker</h1><p>Dashboard UI bundle not embedded.</p></body>
 </html>"#;
 
 const DEFAULT_API_BODY_LIMIT: usize = 2 * 1024 * 1024;
