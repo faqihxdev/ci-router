@@ -2601,17 +2601,20 @@ fn gather_artifact_files_with_limit(
 
 /// Removes an ephemeral job directory while leaving `cache_root` intact.
 pub async fn cleanup_job_dir(job_dir: &Path) -> Result<(), IsolationError> {
-    if !job_dir.exists() {
-        return Ok(());
-    }
     let mut last_err = None;
-    for attempt in 0..4 {
-        match tokio::fs::remove_dir_all(job_dir).await {
+    for delay_ms in [120_u64, 250, 500, 0] {
+        let target = job_dir.to_path_buf();
+        let res = tokio::task::spawn_blocking(move || remove_tree_no_follow(&target))
+            .await
+            .map_err(std::io::Error::other)
+            .and_then(|inner| inner);
+        match res {
             Ok(()) => return Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(err) => {
                 last_err = Some(err);
-                if attempt < 3 {
-                    tokio::time::sleep(Duration::from_millis(120)).await;
+                if delay_ms > 0 {
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                 }
             }
         }
@@ -2623,6 +2626,229 @@ pub async fn cleanup_job_dir(job_dir: &Path) -> Result<(), IsolationError> {
         });
     }
     Ok(())
+}
+
+fn ignore_not_found(res: std::io::Result<()>) -> std::io::Result<()> {
+    match res {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+#[cfg(windows)]
+fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
+    meta.file_type().is_symlink()
+}
+
+#[cfg(windows)]
+fn remove_link_entry(path: &Path, meta: &std::fs::Metadata) -> std::io::Result<()> {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0010;
+    if (meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY) != 0 {
+        ignore_not_found(std::fs::remove_dir(path))
+    } else {
+        ignore_not_found(std::fs::remove_file(path))
+    }
+}
+
+#[cfg(not(windows))]
+fn remove_link_entry(path: &Path, _meta: &std::fs::Metadata) -> std::io::Result<()> {
+    ignore_not_found(std::fs::remove_file(path))
+}
+
+#[cfg(windows)]
+fn try_remove_link_by_file_type(path: &Path, ft: std::fs::FileType) -> Option<std::io::Result<()>> {
+    use std::os::windows::fs::FileTypeExt;
+    // Removing a directory junction via `RemoveDirectoryW` needs DELETE, not LIST (`RD`), so
+    // Windows shell junctions such as `INetCache\Content.IE5` (`Everyone:(DENY)(RD)`) succeed
+    // without opening the link handle.
+    if ft.is_symlink_dir() {
+        Some(ignore_not_found(std::fs::remove_dir(path)))
+    } else if ft.is_symlink_file() {
+        Some(ignore_not_found(std::fs::remove_file(path)))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn try_remove_link_by_file_type(path: &Path, ft: std::fs::FileType) -> Option<std::io::Result<()>> {
+    if ft.is_symlink() {
+        Some(ignore_not_found(std::fs::remove_file(path)))
+    } else {
+        None
+    }
+}
+
+fn make_removable_non_symlink(path: &Path) {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if is_reparse_or_symlink(&meta) {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = meta.permissions().mode();
+        let wanted = if meta.is_dir() { 0o700 } else { 0o200 };
+        if (mode & wanted) != wanted {
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | wanted));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            #[expect(
+                clippy::permissions_set_readonly_false,
+                reason = "only compiled on non-Unix where readonly is a single attribute bit, not Unix mode bits"
+            )]
+            perms.set_readonly(false);
+            let _ = std::fs::set_permissions(path, perms);
+        }
+    }
+}
+
+fn remove_file_with_retry(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            make_removable_non_symlink(path);
+            ignore_not_found(std::fs::remove_file(path))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn remove_dir_with_retry(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            make_removable_non_symlink(path);
+            ignore_not_found(std::fs::remove_dir(path))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn read_dir_with_retry(path: &Path) -> std::io::Result<Option<std::fs::ReadDir>> {
+    match std::fs::read_dir(path) {
+        Ok(rd) => Ok(Some(rd)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            make_removable_non_symlink(path);
+            match std::fs::read_dir(path) {
+                Ok(rd) => Ok(Some(rd)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// Iteratively removes `root` without following symlinks or Windows directory junctions/reparse
+/// points, clearing read-only or owner-locked attributes on real entries when needed.
+fn remove_tree_no_follow(root: &Path) -> std::io::Result<()> {
+    let meta = match std::fs::symlink_metadata(root) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err),
+    };
+    if is_reparse_or_symlink(&meta) {
+        return remove_link_entry(root, &meta);
+    }
+    if !meta.is_dir() {
+        return remove_file_with_retry(root);
+    }
+
+    let mut first_err: Option<std::io::Error> = None;
+    let mut stack: Vec<(PathBuf, bool)> = vec![(root.to_path_buf(), false)];
+    while let Some((dir, visited)) = stack.pop() {
+        if visited {
+            if let Err(err) = remove_dir_with_retry(&dir)
+                && first_err.is_none()
+            {
+                first_err = Some(err);
+            }
+            continue;
+        }
+
+        let Some(entries) = (match read_dir_with_retry(&dir) {
+            Ok(rd) => rd,
+            Err(err) => {
+                if first_err.is_none() {
+                    first_err = Some(err);
+                }
+                continue;
+            }
+        }) else {
+            continue;
+        };
+
+        stack.push((dir.clone(), true));
+        for entry_res in entries {
+            let entry = match entry_res {
+                Ok(e) => e,
+                Err(err) => {
+                    if first_err.is_none() {
+                        first_err = Some(err);
+                    }
+                    continue;
+                }
+            };
+            let child = entry.path();
+            if let Ok(ft) = entry.file_type()
+                && let Some(link_res) = try_remove_link_by_file_type(&child, ft)
+            {
+                if let Err(err) = link_res
+                    && first_err.is_none()
+                {
+                    first_err = Some(err);
+                }
+                continue;
+            }
+            let child_meta = match std::fs::symlink_metadata(&child) {
+                Ok(m) => m,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(err) => {
+                    if first_err.is_none() {
+                        first_err = Some(err);
+                    }
+                    continue;
+                }
+            };
+            if is_reparse_or_symlink(&child_meta) {
+                if let Err(err) = remove_link_entry(&child, &child_meta)
+                    && first_err.is_none()
+                {
+                    first_err = Some(err);
+                }
+            } else if child_meta.is_dir() {
+                stack.push((child, false));
+            } else if let Err(err) = remove_file_with_retry(&child)
+                && first_err.is_none()
+            {
+                first_err = Some(err);
+            }
+        }
+    }
+
+    match first_err {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn base64_encode(input: &[u8]) -> String {
@@ -5143,6 +5369,89 @@ sleep 60
         assert!(
             wire.contains("leaked=***"),
             "expected masked output: {wire}"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cleanup_job_dir_removes_readonly_entries_and_unreadable_links_without_following_targets()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = TempDir::new()?;
+        let job_dir = tmp.path().join("job-cleanup");
+        let outside_dir = tmp.path().join("outside-target");
+        let outside_sentinel = outside_dir.join("keep.txt");
+        std::fs::create_dir_all(&outside_dir)?;
+        std::fs::write(&outside_sentinel, "do not delete")?;
+
+        let nested = job_dir.join("home").join("INetCache");
+        let ie_target = nested.join("IE");
+        std::fs::create_dir_all(&ie_target)?;
+        std::fs::create_dir_all(job_dir.join("appdata"))?;
+        std::fs::write(job_dir.join("appdata").join("cache.zip"), "zip")?;
+        let ro_file = ie_target.join("readonly.dat");
+        std::fs::write(&ro_file, "pack")?;
+        let mut ro_perms = std::fs::metadata(&ro_file)?.permissions();
+        ro_perms.set_readonly(true);
+        std::fs::set_permissions(&ro_file, ro_perms)?;
+
+        let root_link = tmp.path().join("root-link");
+        #[cfg(windows)]
+        {
+            // Reproduce Windows WinINet/Electron `INetCache\Content.IE5`: a Hidden+System
+            // directory junction with `Everyone:(DENY)(RD)`, plus an external junction whose
+            // target must never be deleted.
+            let content_ie5 = nested.join("Content.IE5");
+            let outside_link = job_dir.join("outside-junction");
+            for (link, target) in [
+                (&content_ie5, &ie_target),
+                (&outside_link, &outside_dir),
+                (&root_link, &outside_dir),
+            ] {
+                let output = std::process::Command::new("cmd")
+                    .args(["/C", "mklink", "/J"])
+                    .arg(link)
+                    .arg(target)
+                    .output()?;
+                assert!(
+                    output.status.success(),
+                    "mklink /J failed for {}",
+                    link.display()
+                );
+            }
+            let output = std::process::Command::new("attrib")
+                .args(["+H", "+S"])
+                .arg(&content_ie5)
+                .output()?;
+            assert!(output.status.success(), "attrib +H +S failed");
+            let output = std::process::Command::new("icacls")
+                .arg(&content_ie5)
+                .args(["/deny", "*S-1-1-0:(RD)", "/Q"])
+                .output()?;
+            assert!(output.status.success(), "icacls /deny Everyone:(RD) failed");
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked_dir = job_dir.join("locked-dir");
+            std::fs::create_dir_all(&locked_dir)?;
+            std::fs::write(locked_dir.join("inside.txt"), "hello")?;
+            std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(0o500))?;
+            std::os::unix::fs::symlink(&outside_dir, job_dir.join("outside-symlink"))?;
+            std::os::unix::fs::symlink(&outside_dir, &root_link)?;
+        }
+
+        cleanup_job_dir(&job_dir).await?;
+        assert!(!job_dir.exists(), "job_dir was not removed");
+        cleanup_job_dir(&root_link).await?;
+        assert!(
+            std::fs::symlink_metadata(&root_link).is_err(),
+            "root_link was not removed"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&outside_sentinel)?,
+            "do not delete",
+            "cleanup followed link and modified or deleted outside target"
         );
         Ok(())
     }
