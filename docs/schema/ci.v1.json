@@ -165,7 +165,6 @@
             "array",
             "null"
           ],
-          "default": null,
           "items": {
             "type": "string"
           }
@@ -354,7 +353,6 @@
             "array",
             "null"
           ],
-          "default": null,
           "items": {
             "type": "string"
           }
@@ -394,8 +392,7 @@
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "cron": {
           "type": "string"

@@ -1772,7 +1772,36 @@ async fn handle_push_webhook(
         return Ok(ignore_push(branch, "repository has no .ci.json"));
     };
 
-    let cfg = CiConfig::parse_and_validate(&raw_cfg).map_err(BrokerError::CiConfig)?;
+    let cfg = CiConfig::parse_and_validate(&raw_cfg).map_err(|err| {
+        obs::log_event(
+            "webhook_invalid_config",
+            "broker",
+            &format!("rejected {}@{branch}: {err}", repo.full_name),
+        );
+        BrokerError::CiConfig(err)
+    })?;
+    if branch == default_branch
+        && let Some(deploy) = cfg.deploy.as_ref().filter(|d| d.enabled && d.after_check)
+        && let Some(deploy_branches) = &deploy.branches
+    {
+        let push_cfg = cfg.events.push.as_ref();
+        for entry in deploy_branches.iter().filter(|e| !e.ends_with('*')) {
+            let push_runs = push_cfg.map_or_else(
+                || entry == default_branch,
+                |p| p.enabled && p.matches_branch(entry, default_branch),
+            );
+            if !push_runs {
+                obs::log_event(
+                    "config_warning",
+                    "broker",
+                    &format!(
+                        "{}@{branch}: deploy.branches entry '{entry}' will not trigger because push checks do not run on '{entry}' (default branch is '{default_branch}')",
+                        repo.full_name
+                    ),
+                );
+            }
+        }
+    }
     let deploy = authorized_push_deploy(
         broker,
         inst_id,
@@ -1968,7 +1997,17 @@ async fn handle_pr_webhook(
         return Ok(ignored_webhook("repository has no .ci.json"));
     };
 
-    let cfg = CiConfig::parse_and_validate(&raw_cfg).map_err(BrokerError::CiConfig)?;
+    let cfg = CiConfig::parse_and_validate(&raw_cfg).map_err(|err| {
+        obs::log_event(
+            "webhook_invalid_config",
+            "broker",
+            &format!(
+                "rejected {}#{} ({}): {err}",
+                repo.full_name, pr.number, pr.head.git_ref
+            ),
+        );
+        BrokerError::CiConfig(err)
+    })?;
     let changed_files = match broker
         .github
         .fetch_pr_files(inst_id, &repo.full_name, pr.number)
@@ -2195,7 +2234,14 @@ async fn enqueue_rerequest(
     else {
         return Ok(ignored_webhook("repository has no .ci.json"));
     };
-    let cfg = CiConfig::parse_and_validate(&raw_cfg).map_err(BrokerError::CiConfig)?;
+    let cfg = CiConfig::parse_and_validate(&raw_cfg).map_err(|err| {
+        obs::log_event(
+            "webhook_invalid_config",
+            "broker",
+            &format!("rejected rerequest {}@{branch}: {err}", repo.full_name),
+        );
+        BrokerError::CiConfig(err)
+    })?;
     let prior_origin =
         match broker
             .store

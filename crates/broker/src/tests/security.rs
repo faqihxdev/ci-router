@@ -534,6 +534,7 @@ async fn push_and_schedule_follow_default_branch_and_log_skipped_pushes() -> Tes
         .await;
     gh.set_config(REPO, "sha-explicit", &explicit_main_only)
         .await;
+    gh.set_config(REPO, "sha-invalid", r#"{"steps": []}"#).await;
 
     let push_on_master_repo = |branch: &str, sha: &str| {
         json!({
@@ -606,6 +607,15 @@ async fn push_and_schedule_follow_default_branch_and_log_skipped_pushes() -> Tes
             "branch 'master' is not in events.push.branches [main]"
         );
 
+        let invalid_resp = app
+            .clone()
+            .oneshot(signed_push(
+                None,
+                &push_on_master_repo("master", "sha-invalid"),
+            )?)
+            .await?;
+        assert_eq!(invalid_resp.status(), StatusCode::BAD_REQUEST);
+
         Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
     }
     .with_subscriber(subscriber)
@@ -628,6 +638,11 @@ async fn push_and_schedule_follow_default_branch_and_log_skipped_pushes() -> Tes
             "skipped {REPO}@master: branch 'master' is not in events.push.branches [main]"
         )),
         "expected explicit push.branches skip log, got:\n{captured}"
+    );
+    assert!(
+        captured.contains("webhook_invalid_config")
+            && captured.contains(&format!("rejected {REPO}@master:")),
+        "expected invalid .ci.json log, got:\n{captured}"
     );
     Ok(())
 }

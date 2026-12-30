@@ -419,7 +419,7 @@ pub struct PushEventConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
     /// Branches that trigger push checks. Omit to match the repository's default branch.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branches: Option<Vec<String>>,
     #[serde(default)]
     pub steps: Option<Vec<String>>,
@@ -455,7 +455,7 @@ impl PushEventConfig {
 pub struct ScheduleEventConfig {
     pub cron: String,
     /// Branch to run scheduled checks against. Omit to use the repository's default branch.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     #[serde(default)]
     pub steps: Option<Vec<String>>,
@@ -498,7 +498,7 @@ pub struct DeployConfig {
     /// other than the default branch must also be allowed by the default branch's `.ci.json`,
     /// may use only the secrets listed there, and cannot turn off its `afterCheck`. An empty
     /// list leaves only admin-triggered deploys.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branches: Option<Vec<String>>,
     /// Deploy only after the check run for the same commit succeeds.
     #[serde(default = "default_true")]
@@ -1709,6 +1709,14 @@ mod tests {
                 .map(|s| s.effective_branch("master")),
             Some("master")
         );
+
+        // Omitted branch filters must stay absent in serialized JSON so older brokers decoding
+        // persisted `pending_deploy_json` or CLI payloads fall back to `#[serde(default)]`.
+        let serialized_cfg = serde_json::to_value(&cfg)?;
+        assert!(serialized_cfg["events"]["schedule"].get("branch").is_none());
+        assert!(serialized_cfg["deploy"].get("branches").is_none());
+        let serialized_push = serde_json::to_value(PushEventConfig::default())?;
+        assert!(serialized_push.get("branches").is_none());
 
         let master_plan = push_plan_for_default(&cfg, TriggerKind::Push, "master", Some("master"));
         assert!(
