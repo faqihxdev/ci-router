@@ -1,11 +1,6 @@
----
-name: ci-router-setup
-description: Set up a self-hosted ci-router broker and workers, connect a GitHub App, verify authentication, and onboard the first trusted private repository.
----
-
 # Set up ci-router
 
-Work from the ci-router checkout. Read [deployment](../../docs/deployment.md) and [security](../../SECURITY.md) before preparing files. Keep the first job free of deploy steps.
+Work from the ci-router checkout. Read [deployment](deployment.md) and [security](../SECURITY.md) before preparing files. Keep the first job free of deploy steps.
 
 ## Establish the deployment plan
 

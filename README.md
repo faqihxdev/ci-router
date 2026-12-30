@@ -47,10 +47,10 @@ Copy `deploy.example.json` to `deploy.local.json` (gitignored) and see [docs/dep
 
 ## Set up with an agent
 
-This repository bundles an agent setup skill at [skills/ci-router-setup/SKILL.md](skills/ci-router-setup/SKILL.md). Paste this prompt into Claude Code, Codex, Cursor, OpenCode, or Antigravity from a clone of this repo:
+This repository includes an agent setup guide at [docs/agent-setup.md](docs/agent-setup.md). Paste this prompt into Claude Code, Codex, Cursor, OpenCode, or Antigravity from a clone of this repo:
 
 ```text
-Read skills/ci-router-setup/SKILL.md, docs/deployment.md, and SECURITY.md in this repo.
+Read docs/agent-setup.md, docs/deployment.md, and SECURITY.md in this repo.
 Ask me which machines, domain, TLS proxy, and auth mode I want to use, then walk me step by step through creating my GitHub App, generating tokens and keys, configuring broker/worker services and deploy.local.json, verifying /health and origin 401 auth, and onboarding my first private repo with ci-router init.
 Confirm before running sudo, firewall, DNS, or service changes, and never print or commit raw tokens, keys, or secrets.
 ```
