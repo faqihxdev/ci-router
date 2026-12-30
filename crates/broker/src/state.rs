@@ -958,21 +958,34 @@ impl BrokerState {
                 );
                 return Ok(());
             }
-            if !self
+            match self
                 .github
                 .fetch_repo_private(inst_id, &record.repo_full_name)
-                .await?
+                .await
             {
-                let _ = self.store.delete_repo_schedule(&record.repo_full_name);
-                obs::log_event(
-                    "deploy_skipped_policy",
-                    "broker",
-                    &format!(
-                        "run {}: skipped post-check deploy (repository {} is public)",
-                        record.id, record.repo_full_name
-                    ),
-                );
-                return Ok(());
+                Ok(true) => {}
+                Ok(false) => {
+                    let _ = self.store.delete_repo_schedule(&record.repo_full_name);
+                    obs::log_event(
+                        "deploy_skipped_policy",
+                        "broker",
+                        &format!(
+                            "run {}: skipped post-check deploy (repository {} is public)",
+                            record.id, record.repo_full_name
+                        ),
+                    );
+                    return Ok(());
+                }
+                Err(err) => {
+                    // Enqueue anyway so a transient GitHub failure cannot silently drop a deploy;
+                    // dispatch re-checks privacy and fails closed until GitHub recovers.
+                    obs::report_error(
+                        "verify_repo_private_before_deploy_enqueue",
+                        "broker",
+                        &record.id.to_string(),
+                        &err,
+                    );
+                }
             }
         }
         let origin = check.origin_created_at.unwrap_or(record.created_at);
