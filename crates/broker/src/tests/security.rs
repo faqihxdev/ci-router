@@ -1940,7 +1940,7 @@ async fn mid_check_public_flip_and_manual_github_deploy_triggers_enforce_policy(
     let tmp = TempDir::new()?;
     let mock_gh = Arc::new(MockGitHubClient::new());
     let key_path = tmp.path().join("secrets.key");
-    std::fs::write(&key_path, "00".repeat(32))?;
+    super::deploy::write_key_file(&key_path)?;
     let mut cfg = BrokerConfig::default()
         .with_db_path(tmp.path().join("broker.db"))
         .with_artifacts_dir(tmp.path().join("artifacts"))

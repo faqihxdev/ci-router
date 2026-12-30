@@ -27,7 +27,7 @@ impl Drop for Harness {
     }
 }
 
-fn write_key_file(path: &std::path::Path) -> TestResult {
+pub(super) fn write_key_file(path: &std::path::Path) -> TestResult {
     std::fs::write(path, crate::generate_key_hex()?)?;
     #[cfg(unix)]
     {
