@@ -310,6 +310,16 @@
     background-size: 280% 100%; background-position: 100% 0;
     animation: skel-sheen 1.85s cubic-bezier(.4, 0, .2, 1) infinite;
   }
+  .detail-err {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem;
+    padding: 0.5625rem 0.875rem; margin-bottom: 0.75rem; border-radius: var(--r-2xl);
+    background: color-mix(in oklab, var(--destructive) 11%, var(--background));
+    border: 1px solid color-mix(in oklab, var(--destructive) 34%, var(--background));
+    font-size: 0.8125rem;
+  }
+  .detail-err > span { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; color: var(--foreground); }
+  .detail-err > span svg.icon { color: var(--destructive-text); }
+  .detail-err .btn { min-height: 1.875rem; padding: 0.25rem 0.75rem; font-size: 0.8125rem; }
 
   .quota-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; min-width: 0; }
   .quota-pill {
@@ -738,7 +748,7 @@
   }
   @media (forced-colors: active) {
     .lamp, .brand-mark, .segs i.done, .segs i.now, .meter i { forced-color-adjust: none; }
-    .machine, .skel-card, .bay, .skel-bay, .guard, .state, .quota-pill, .route li, .meter, .skel-meter, .skel, .log-skel-bar { border: 1px solid; }
+    .machine, .skel-card, .bay, .skel-bay, .guard, .state, .quota-pill, .route li, .meter, .skel-meter, .skel, .log-skel-bar, .step.step-pending .t, .detail-err { border: 1px solid; }
     .btn[aria-busy="true"]::before { border-color: GrayText; border-top-color: CanvasText; }
   }
 </style>
@@ -2483,7 +2493,7 @@ const ERROR_FOOTER = /^\s*(?:error:\s*(?:could not compile|test failed|aborting 
 const SECONDARY_ERROR_MARKER = /(\bnpm ERR!|^\s*(?:error:\s*(?:could not compile|test failed|aborting due to)\b|FAIL\s*$|FAIL\t))/;
 const isPrimaryError = (text) => ERROR_MARKER.test(text) && !ERROR_FOOTER.test(text);
 
-function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailure }) {
+function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailure, onUserInteract }) {
   let records = [], seen = new Set(), seenSynced = true, lines = [], styles = new Map();
   let steps = [], step = null, needle = "", onlyMatches = false, stderrOnly = false, wrapLines = true;
   let follow = true, completed = false, failedStep = null, note = "", frame = 0, pending = [], shownCount = 0;
@@ -2567,6 +2577,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
 
   let typing = 0;
   search.addEventListener("input", () => {
+    onUserInteract?.();
     clearTimeout(typing);
     typing = setTimeout(() => applySearch(search.value), 100);
   });
@@ -2581,7 +2592,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
     }
   });
   stepSelect.addEventListener("change", () => onStep(stepSelect.value === "" ? null : Number(stepSelect.value)));
-  followButton.addEventListener("click", () => setFollow(!follow));
+  followButton.addEventListener("click", () => { onUserInteract?.(); setFollow(!follow); });
   pane.addEventListener("scroll", () => {
     const atEnd = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 24;
     const movedUp = pane.scrollTop < lastTop - 2;
@@ -2642,7 +2653,10 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
       const target = lineEl(findLineByNum(selectedLine)) || pane.querySelector(`.ln[data-n="${selectedLine}"]`);
       if (target) { target.classList.add("selected"); selectedEl = target; }
     }
-    if (updateUrl) syncUrlState();
+    if (updateUrl) {
+      onUserInteract?.();
+      syncUrlState();
+    }
   }
   function scrollToLine(n) {
     setFollow(false);
@@ -2914,6 +2928,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
     if (hitLines.length) activateHit(0);
   }
   function toggleStderr() {
+    onUserInteract?.();
     if (!stderrOnly && preFilterScroll === null) preFilterScroll = pane.scrollTop;
     stderrOnly = !stderrOnly;
     setAttr(stderrBtn, "aria-pressed", String(stderrOnly));
@@ -3809,7 +3824,7 @@ function openRun(id) {
   }, "Re-run queued") } }, icon("rerun"), "Re-run");
   const rerunBox = h("div", { class: "rerun" }, target, rerun);
   const cachedRun = store.runs.get(id) || historyPage.runs?.find((r) => r.id === id) || null;
-  let run = cachedRun, detailLoaded = false, detailError = false, stepRecords = [], artifacts = [], filterStep = initialStep, alive = true, loading = false, again = false, liveStep = -1, targetTouched = false, revealed = false, soon = 0;
+  let run = cachedRun, detailLoaded = false, detailError = "", userInteracted = false, stepRecords = [], artifacts = [], filterStep = initialStep, alive = true, loading = false, again = false, liveStep = -1, targetTouched = false, revealed = false, soon = 0;
   let initialLogsDone = false, earliestSeq = null, contiguousSeq = null, totalServerLines = 0, sseOpenedDuringInitial = false, initError = null, failLineNum = null, lastFailStripKey = "", emptyGapRetried = false;
   const receivedSeqs = new Set();
 
@@ -3898,9 +3913,15 @@ function openRun(id) {
     onLoadEarlier: loadEarlierLogs,
     onRetryLogs: () => retryLogsOnly(),
     onJumpFailure: jumpToFailure,
+    onUserInteract: () => { userInteracted = true; },
   });
   const actions = h("div", { class: "r-actions" }, rerunBox, github.root, cancel.root);
   const headerEl = h("header", { class: "r-head" }, h("div", { class: "r-title" }, h("div", { class: "line" }, heading, verdict), summary), actions);
+  const detailErrText = h("span");
+  const detailErrRetry = h("button", { type: "button", class: "btn", on: { click: () => { if (live.expired) location.reload(); else load(false); } } }, "Retry");
+  const detailErrBar = h("div", { class: "detail-err", hidden: true, role: "alert" },
+    h("span", null, icon("shield"), detailErrText),
+    detailErrRetry);
   const body = h("div", { class: "r-body" }, h("div", { class: "side" }, stepsBox, filesBox, routeBox), log.node, queuedPanel);
 
   // Anatomical run inspector skeleton & centered error panel (matches Fleet).
@@ -3912,9 +3933,10 @@ function openRun(id) {
 
   root.replaceChildren(
     h("a", { class: "back", href: fleetQuery ? `/${fleetQuery}` : "/", "data-route": true, "data-back": true }, icon("back"), "Back"),
-    runSkel, errPanel, headerEl, meta, runTabs, body);
+    runSkel, errPanel, headerEl, meta, detailErrBar, runTabs, body);
 
   function chooseStep(index, { fromTap = false } = {}) {
+    userInteracted = true;
     const prevTab = root.dataset.tab;
     filterStep = index;
     const stepRec = index !== null ? mergedSteps().find((s) => s.stepIndex === index) : null;
@@ -3925,7 +3947,7 @@ function openRun(id) {
   }
 
   function updateFailureStrip() {
-    if (!run || run.status !== "completed" || (run.conclusion !== "failure" && run.conclusion !== "timed_out")) {
+    if (!run || !detailLoaded || run.status !== "completed" || (run.conclusion !== "failure" && run.conclusion !== "timed_out")) {
       if (lastFailStripKey !== "none") {
         lastFailStripKey = "none";
         failLineNum = null;
@@ -3988,6 +4010,7 @@ function openRun(id) {
       initialLogsDone = true;
       advanceContiguous();
       log.setLogStatus("ready");
+      settleFirstView();
       if (receivedSeqs.size > 0 && (contiguousSeq !== null || !emptyGapRetried)) {
         if (contiguousSeq === null) emptyGapRetried = true;
         load(true);
@@ -4033,6 +4056,7 @@ function openRun(id) {
     initialLogsDone = true;
     advanceContiguous();
     log.setLogStatus("ready");
+    settleFirstView();
     if (receivedSeqs.size > 0 && (contiguousSeq !== null || !emptyGapRetried)) {
       if (contiguousSeq === null) emptyGapRetried = true;
       load(true);
@@ -4085,7 +4109,8 @@ function openRun(id) {
     const logsStartedAt = now();
     initError = null;
     if (!run) { runSkel.hidden = false; errPanel.hidden = true; }
-    const logs = (isReconnect ? catchUpLogs() : loadInitialLogs()).catch((err) => {
+    else if (!detailLoaded && detailError) { detailError = ""; draw(); }
+    const logs = (isReconnect || initialLogsDone ? catchUpLogs() : loadInitialLogs()).catch((err) => {
       if (alive) log.setLogStatus("error", err?.message || "Log did not load");
     });
     try {
@@ -4095,7 +4120,7 @@ function openRun(id) {
       stepRecords = detail.steps;
       artifacts = detail.artifacts;
       detailLoaded = true;
-      detailError = false;
+      detailError = "";
       initError = null;
       if (store.loaded) store.runs.set(run.id, run);
       draw();
@@ -4110,10 +4135,11 @@ function openRun(id) {
     } catch (error) {
       if (!alive) return;
       const missing = error.status === 404 || error.status === 400;
-      if (!run || (!detailLoaded && missing)) {
+      const expired = live.expired || error.status === 401;
+      if (!run || (!detailLoaded && (missing || expired))) {
         run = null;
+        detailError = "";
         initError = error;
-        const expired = live.expired || error.status === 401;
         errPanel.dataset.tone = expired ? "warn" : "bad";
         errIcon.replaceChildren(icon(expired ? "shield" : missing ? "cross" : "off"));
         setText(errTitle, expired ? "Sign-in expired" : missing ? "Run not found" : "Broker unreachable");
@@ -4126,7 +4152,7 @@ function openRun(id) {
         errRetry.hidden = missing;
         renderBanner();
       } else {
-        if (!detailLoaded) detailError = true;
+        if (!detailLoaded) detailError = error.message || "Broker unreachable";
         if (error.status !== 0) toast(error.message, true);
       }
       draw();
@@ -4150,18 +4176,22 @@ function openRun(id) {
       stepRecords = detail.steps;
       artifacts = detail.artifacts;
       detailLoaded = true;
-      detailError = false;
+      detailError = "";
       store.runs.set(run.id, run);
       scheduleRender();
     } catch { /* the next event or reconnect tries again */ }
   }
+  const hasInitialUrlState = initialStep !== null || Boolean(initialQuery) || initialLine !== null;
   function settleFirstView() {
-    if (revealed || !run || !detailLoaded || !initialLogsDone) return;
-    revealed = true;
-    if (initialStep !== null || initialQuery || initialLine !== null) {
+    if (revealed || !run || !initialLogsDone) return;
+    if (userInteracted) { revealed = true; return; }
+    if (hasInitialUrlState) {
+      revealed = true;
       log.applyInitialUrlState(initialStep, initialQuery, initialLine);
       return;
     }
+    if (!detailLoaded) return;
+    revealed = true;
     if (run.status !== "completed") {
       if (log.isFollowing()) log.toEnd();
       return;
@@ -4179,7 +4209,7 @@ function openRun(id) {
   function stepLook(s) {
     if (!detailLoaded && run.status !== "queued") {
       return detailError
-        ? { tone: "off", icon: "ring", note: "Status unavailable" }
+        ? { tone: "off", icon: "dash", note: "Status unavailable", showNote: true }
         : { tone: "off", icon: "ring", note: "Loading step status", pending: true };
     }
     if (s.finishedAt || typeof s.exitCode === "number") {
@@ -4225,7 +4255,16 @@ function openRun(id) {
     runSkel.hidden = Boolean(run || initError);
     errPanel.hidden = Boolean(run || !initError);
     for (const part of [headerEl, meta, runTabs, body]) part.hidden = !run;
-    if (!run) return;
+    if (!run) {
+      detailErrBar.hidden = true;
+      if (initError) setText(document.querySelector("title"), "ci-router");
+      return;
+    }
+    detailErrBar.hidden = !detailError;
+    if (detailError) {
+      setText(detailErrText, `Could not load step status or artifacts: ${detailError}`);
+      setText(detailErrRetry, live.expired ? "Sign in again" : "Retry");
+    }
     const look = verdictOf(run);
     setText(heading, run.repoFullName);
     setAttr(verdict, "data-tone", look.tone);
