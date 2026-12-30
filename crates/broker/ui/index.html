@@ -2577,7 +2577,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
 
   let typing = 0;
   search.addEventListener("input", () => {
-    onUserInteract?.();
+    onUserInteract?.("search");
     clearTimeout(typing);
     typing = setTimeout(() => applySearch(search.value), 100);
   });
@@ -2592,7 +2592,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
     }
   });
   stepSelect.addEventListener("change", () => onStep(stepSelect.value === "" ? null : Number(stepSelect.value)));
-  followButton.addEventListener("click", () => { onUserInteract?.(); setFollow(!follow); });
+  followButton.addEventListener("click", () => { onUserInteract?.("view"); setFollow(!follow); });
   pane.addEventListener("scroll", () => {
     const atEnd = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 24;
     const movedUp = pane.scrollTop < lastTop - 2;
@@ -2654,7 +2654,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
       if (target) { target.classList.add("selected"); selectedEl = target; }
     }
     if (updateUrl) {
-      onUserInteract?.();
+      onUserInteract?.("line");
       syncUrlState();
     }
   }
@@ -2928,7 +2928,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
     if (hitLines.length) activateHit(0);
   }
   function toggleStderr() {
-    onUserInteract?.();
+    onUserInteract?.("view");
     if (!stderrOnly && preFilterScroll === null) preFilterScroll = pane.scrollTop;
     stderrOnly = !stderrOnly;
     setAttr(stderrBtn, "aria-pressed", String(stderrOnly));
@@ -3824,7 +3824,7 @@ function openRun(id) {
   }, "Re-run queued") } }, icon("rerun"), "Re-run");
   const rerunBox = h("div", { class: "rerun" }, target, rerun);
   const cachedRun = store.runs.get(id) || historyPage.runs?.find((r) => r.id === id) || null;
-  let run = cachedRun, detailLoaded = false, detailError = "", userInteracted = false, stepRecords = [], artifacts = [], filterStep = initialStep, alive = true, loading = false, again = false, liveStep = -1, targetTouched = false, revealed = false, soon = 0;
+  let run = cachedRun, detailLoaded = false, detailError = "", stepTouched = false, searchTouched = false, lineTouched = false, viewTouched = false, stepRecords = [], artifacts = [], filterStep = initialStep, alive = true, loading = false, again = false, liveStep = -1, targetTouched = false, revealed = false, soon = 0;
   let initialLogsDone = false, earliestSeq = null, contiguousSeq = null, totalServerLines = 0, sseOpenedDuringInitial = false, initError = null, failLineNum = null, lastFailStripKey = "", emptyGapRetried = false;
   const receivedSeqs = new Set();
 
@@ -3913,7 +3913,11 @@ function openRun(id) {
     onLoadEarlier: loadEarlierLogs,
     onRetryLogs: () => retryLogsOnly(),
     onJumpFailure: jumpToFailure,
-    onUserInteract: () => { userInteracted = true; },
+    onUserInteract(kind) {
+      if (kind === "search") searchTouched = true;
+      else if (kind === "line") lineTouched = true;
+      else viewTouched = true;
+    },
   });
   const actions = h("div", { class: "r-actions" }, rerunBox, github.root, cancel.root);
   const headerEl = h("header", { class: "r-head" }, h("div", { class: "r-title" }, h("div", { class: "line" }, heading, verdict), summary), actions);
@@ -3936,7 +3940,7 @@ function openRun(id) {
     runSkel, errPanel, headerEl, meta, detailErrBar, runTabs, body);
 
   function chooseStep(index, { fromTap = false } = {}) {
-    userInteracted = true;
+    stepTouched = true;
     const prevTab = root.dataset.tab;
     filterStep = index;
     const stepRec = index !== null ? mergedSteps().find((s) => s.stepIndex === index) : null;
@@ -4010,6 +4014,7 @@ function openRun(id) {
       initialLogsDone = true;
       advanceContiguous();
       log.setLogStatus("ready");
+      updateFailureStrip();
       settleFirstView();
       if (receivedSeqs.size > 0 && (contiguousSeq !== null || !emptyGapRetried)) {
         if (contiguousSeq === null) emptyGapRetried = true;
@@ -4056,6 +4061,7 @@ function openRun(id) {
     initialLogsDone = true;
     advanceContiguous();
     log.setLogStatus("ready");
+    updateFailureStrip();
     settleFirstView();
     if (receivedSeqs.size > 0 && (contiguousSeq !== null || !emptyGapRetried)) {
       if (contiguousSeq === null) emptyGapRetried = true;
@@ -4184,12 +4190,17 @@ function openRun(id) {
   const hasInitialUrlState = initialStep !== null || Boolean(initialQuery) || initialLine !== null;
   function settleFirstView() {
     if (revealed || !run || !initialLogsDone) return;
-    if (userInteracted) { revealed = true; return; }
     if (hasInitialUrlState) {
       revealed = true;
-      log.applyInitialUrlState(initialStep, initialQuery, initialLine);
+      const applyStep = stepTouched ? null : initialStep;
+      const applyQuery = searchTouched ? "" : initialQuery;
+      const applyLine = lineTouched ? null : initialLine;
+      if (applyStep !== null || applyQuery || applyLine !== null) {
+        log.applyInitialUrlState(applyStep, applyQuery, applyLine);
+      }
       return;
     }
+    if (stepTouched || searchTouched || lineTouched || viewTouched) { revealed = true; return; }
     if (!detailLoaded) return;
     revealed = true;
     if (run.status !== "completed") {
