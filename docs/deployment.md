@@ -20,7 +20,7 @@ Create separate system users and groups named `ci-router` and `ci-router-worker`
 | `/opt/ci-router-worker/work`, `/opt/ci-router-worker/cache` | Worker account, writable |
 | `/opt/ci-router-worker/toolchain` | Optional read-only tools. The service adds `node24/bin` to PATH. |
 
-Copy the [broker](../deploy/broker-linux/broker.example.json) and [Linux worker](../deploy/broker-linux/worker.example.json) examples to their installed locations. Set the public HTTPS URL, GitHub App ID, private key path and webhook secret. Generate a unique token for each worker and one for the admin CLI using the [credential procedure](../skills/ci-router-setup/SKILL.md#generate-credentials). Store only hashes in `workerTokens` and `adminTokenSha256`. Keep `requireAdminAuth` enabled.
+Copy the [broker](../deploy/broker-linux/broker.example.json) and [Linux worker](../deploy/broker-linux/worker.example.json) examples to their installed locations. Set the public HTTPS URL, GitHub App ID, private key path, webhook secret and `github.allowedInstallationIds` (pinning the installation ID ensures only your own GitHub App installation can enqueue runs). Generate a unique token for each worker and one for the admin CLI using the [credential procedure](../skills/ci-router-setup/SKILL.md#generate-credentials). Store only hashes in `workerTokens` and `adminTokenSha256`. Keep `requireAdminAuth` enabled.
 
 Match worker IDs across the broker, workers and rollout config. Delete unused workers from both priority lists and the token map. Remove unused `cloudflareAccess`, `githubBilling`, `notifyHub` and `posthog` sections. For billing, load `CI_ROUTER_GITHUB_BILLING_TOKEN` from root-only `/etc/ci-router/billing.env`.
 

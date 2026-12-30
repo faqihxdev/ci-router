@@ -794,6 +794,27 @@ async fn manual_trigger(
         } else {
             None
         };
+        if state.broker.config.github.is_some()
+            && let Some(inst_id) = installation_id
+        {
+            if !state.broker.is_installation_allowed(Some(inst_id)) {
+                return Err(
+                    BrokerError::BadRequest("installation is not allowlisted".to_owned()).into(),
+                );
+            }
+            if !state
+                .broker
+                .github
+                .fetch_repo_private(inst_id, &req.repo_full_name)
+                .await
+                .map_err(BrokerError::GitHub)?
+            {
+                return Err(BrokerError::BadRequest(
+                    "cannot trigger a public repository".to_owned(),
+                )
+                .into());
+            }
+        }
         (plan, installation_id)
     } else {
         let ctx = TriggerContext {
@@ -1598,6 +1619,17 @@ async fn process_github_webhook(
     }
 
     let installation_id = payload.installation.as_ref().map(|i| i.id);
+    if !state.broker.is_installation_allowed(installation_id) {
+        obs::log_event(
+            "webhook_ignored_installation",
+            "broker",
+            &format!(
+                "ignored webhook for {} from unallowlisted installation {:?}",
+                repo.full_name, installation_id
+            ),
+        );
+        return Ok(ignored_webhook("installation is not allowlisted"));
+    }
     let clone_url = repo
         .clone_url
         .clone()
@@ -2188,7 +2220,7 @@ async fn enqueue_rerequest(
             .fetch_pull_request(inst_id, &repo.full_name, num)
             .await
             .map_err(BrokerError::GitHub)?;
-        if pr.head_repo_full_name != repo.full_name {
+        if pr.head_repo_full_name != repo.full_name || pr.base_repo_full_name != repo.full_name {
             obs::log_event(
                 "webhook_ignored_fork_pr",
                 "broker",
@@ -2198,6 +2230,19 @@ async fn enqueue_rerequest(
                 ),
             );
             return Ok(ignored_webhook("fork pull requests are rejected"));
+        }
+        if pr.head_sha != head_sha {
+            obs::log_event(
+                "webhook_ignored_stale_pr_rerequest",
+                "broker",
+                &format!(
+                    "ignored rerequest for {}#{} commit {head_sha} (current PR head is {})",
+                    repo.full_name, pr.number, pr.head_sha
+                ),
+            );
+            return Ok(ignored_webhook(
+                "rerequest commit does not match current pull request head",
+            ));
         }
         (
             if pr.head_ref.is_empty() {

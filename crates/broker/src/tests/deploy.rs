@@ -95,6 +95,7 @@ impl Harness {
                 private_key_pem_path: None,
                 webhook_secret: WEBHOOK_SECRET.to_owned(),
                 api_base_url: "https://api.github.com".to_owned(),
+                allowed_installation_ids: Vec::new(),
             });
         cfg.normalize_and_validate()?;
 

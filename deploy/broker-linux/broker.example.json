@@ -26,7 +26,8 @@
     "appId": 0,
     "privateKeyPemPath": "/opt/ci-router/config/github-app.pem",
     "webhookSecret": "<github-webhook-hmac-secret>",
-    "apiBaseUrl": "https://api.github.com"
+    "apiBaseUrl": "https://api.github.com",
+    "allowedInstallationIds": []
   },
   "githubBilling": {
     "username": "<github-username>",
