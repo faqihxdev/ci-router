@@ -54,11 +54,11 @@ The [schema](schema/ci.v1.json) defines these fields.
 - `shell`: `"bash"` (default, POSIX `bash -euo pipefail`, Git Bash on Windows) or `"pwsh"`.
 - `tools`: Required worker capabilities (e.g. `["node:24", "pnpm", "playwright"]`, `["rust"]`).
 - `pathsIgnore`: Glob patterns skipped when all changed files match (e.g. `["**/*.md"]`).
-- `testedTreeSkip`: Boolean (default `false`). When `true`, a `push` to `main` whose Git tree SHA and effective plan hash already passed on a non-draft same-repo PR posts an immediate green Check Run linking that PR run. Repositories whose scripts branch on `CI_ROUTER_EVENT`, `CI_ROUTER_BASE_SHA`, `CI_ROUTER_PR_NUMBER`, or `CI_ROUTER_REF` must either define distinct `events.pull_request.steps` / `events.push.steps` or keep `testedTreeSkip: false` (steps referencing those variables directly never record or reuse tested-tree entries).
+- `testedTreeSkip`: Boolean (default `false`). When `true`, a `push` to the default branch whose Git tree SHA and effective plan hash already passed on a non-draft same-repo PR posts an immediate green Check Run linking that PR run. Repositories whose scripts branch on `CI_ROUTER_EVENT`, `CI_ROUTER_BASE_SHA`, `CI_ROUTER_PR_NUMBER`, or `CI_ROUTER_REF` must either define distinct `events.pull_request.steps` / `events.push.steps` or keep `testedTreeSkip: false` (steps referencing those variables directly never record or reuse tested-tree entries).
 - `timeoutMinutes`: Integer `1..=120` (default `15`).
 - `concurrency`: `"cancel-in-progress"` on pull requests. `"queue-latest"` on default branch pushes (serializes in-progress runs and coalesces queued bursts to the newest head).
 - `fallback`: `{ "mode": "queue" }` (default) or `{ "mode": "github", "afterMinutes": 5, "workflow": "ci-fallback.yml" }`.
-- `events`: Optional per-event overrides for `pull_request` (`skipDraft`, `steps`), `push` (`branches`, `steps`), and `schedule` (`cron`, `steps`).
+- `events`: Optional per-event overrides for `pull_request` (`skipDraft`, `steps`), `push` (`branches`, `steps`), and `schedule` (`cron`, `branch`, `steps`). Omitting `push.branches` or `schedule.branch` uses the repository's default branch.
 - `artifacts`: `{ "when": "failure" | "always" | "never", "paths": [...] }` for zip upload on completion.
 - `deploy`: Optional deploy phase with broker-stored secrets, described below.
 
@@ -87,7 +87,7 @@ The broker exposes the generated JSON Schema at `GET /schema/ci.v1.json`.
 ### Deploy options
 
 - `enabled` (default `true`) and `steps` (required while enabled).
-- `branches` (default `["main"]`): exact branch names, plus tag prefixes ending in `*` such as `"v*"`. A pattern matches tags only, never branches. An empty list allows only admin-triggered deploys.
+- `branches` (defaults to the repository's default branch): exact branch names, plus tag prefixes ending in `*` such as `"v*"`. A pattern matches tags only, never branches. An empty list allows only admin-triggered deploys.
 - `afterCheck` (default `true`): deploy only after the check for the same commit succeeds, including a `testedTreeSkip` success. On an allowed tag the check steps run first as the gate. With `false` the deploy starts at push time.
 - `env`: non-secret variables. The top-level `env` is not inherited.
 - `secrets`: up to 32 names. A name cannot also appear in `deploy.env`.

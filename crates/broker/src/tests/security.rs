@@ -480,6 +480,158 @@ async fn only_the_default_branch_changes_the_schedule() -> TestResult {
     Ok(())
 }
 
+#[tokio::test]
+async fn push_and_schedule_follow_default_branch_and_log_skipped_pushes() -> TestResult {
+    use std::io::Write;
+    use std::sync::Mutex;
+    use tracing::instrument::WithSubscriber;
+
+    #[derive(Clone)]
+    struct CaptureWriter(Arc<Mutex<Vec<u8>>>);
+
+    struct CaptureGuard(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for CaptureGuard {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if let Ok(mut out) = self.0.lock() {
+                out.extend_from_slice(buf);
+            }
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for CaptureWriter {
+        type Writer = CaptureGuard;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            CaptureGuard(Arc::clone(&self.0))
+        }
+    }
+
+    let tmp = TempDir::new()?;
+    let gh = Arc::new(MockGitHubClient::new());
+    let github = Arc::clone(&gh) as Arc<dyn GitHubClient>;
+    let state = test_state_with_github(&tmp, Some("whsec"), github)?;
+    let app = build_router(Arc::clone(&state));
+
+    let minimal_with_schedule = json!({
+        "steps": ["true"],
+        "events": { "schedule": { "cron": "0 3 * * *" } }
+    })
+    .to_string();
+    let explicit_main_only = json!({
+        "steps": ["true"],
+        "events": { "push": { "branches": ["main"] } }
+    })
+    .to_string();
+    gh.set_config(REPO, "sha-master", &minimal_with_schedule)
+        .await;
+    gh.set_config(REPO, "sha-main", &minimal_with_schedule)
+        .await;
+    gh.set_config(REPO, "sha-explicit", &explicit_main_only)
+        .await;
+
+    let push_on_master_repo = |branch: &str, sha: &str| {
+        json!({
+            "ref": format!("refs/heads/{branch}"),
+            "after": sha,
+            "installation": { "id": 7 },
+            "repository": {
+                "full_name": REPO,
+                "private": true,
+                "default_branch": "master",
+                "pushed_at": 1_700_000_000
+            }
+        })
+    };
+
+    let logs = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .with_ansi(false)
+        .with_writer(CaptureWriter(Arc::clone(&logs)))
+        .finish();
+
+    async {
+        // Parallel tests without a subscriber can register obs::log_event's callsite as NEVER
+        // while tracing-core's single-dispatcher fast path is active; prime and rebuild under ours.
+        ci_router_protocol::obs::log_event("test_probe", "broker", "init");
+        tracing::callsite::rebuild_interest_cache();
+
+        let ok_resp = app
+            .clone()
+            .oneshot(signed_push(
+                None,
+                &push_on_master_repo("master", "sha-master"),
+            )?)
+            .await?;
+        assert_eq!(ok_resp.status(), StatusCode::ACCEPTED);
+        let ok_body: Value = serde_json::from_slice(&read_body_bytes(ok_resp).await?)?;
+        assert_eq!(ok_body["status"], "enqueued");
+
+        let schedules = state.store.list_repo_schedules()?;
+        assert_eq!(schedules.len(), 1);
+        assert_eq!(schedules[0].branch, "master");
+
+        let skip_default_resp = app
+            .clone()
+            .oneshot(signed_push(None, &push_on_master_repo("main", "sha-main"))?)
+            .await?;
+        assert_eq!(skip_default_resp.status(), StatusCode::ACCEPTED);
+        let skip_default: Value =
+            serde_json::from_slice(&read_body_bytes(skip_default_resp).await?)?;
+        assert_eq!(skip_default["status"], "ignored");
+        assert_eq!(
+            skip_default["reason"],
+            "branch 'main' does not match default branch 'master'"
+        );
+
+        let skip_explicit_resp = app
+            .clone()
+            .oneshot(signed_push(
+                None,
+                &push_on_master_repo("master", "sha-explicit"),
+            )?)
+            .await?;
+        assert_eq!(skip_explicit_resp.status(), StatusCode::ACCEPTED);
+        let skip_explicit: Value =
+            serde_json::from_slice(&read_body_bytes(skip_explicit_resp).await?)?;
+        assert_eq!(skip_explicit["status"], "ignored");
+        assert_eq!(
+            skip_explicit["reason"],
+            "branch 'master' is not in events.push.branches [main]"
+        );
+
+        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+    }
+    .with_subscriber(subscriber)
+    .await?;
+
+    let captured = String::from_utf8(
+        logs.lock()
+            .map_err(|_| "log capture mutex poisoned")?
+            .clone(),
+    )?;
+    assert!(
+        captured.contains("webhook_ignored_push")
+            && captured.contains(&format!(
+                "skipped {REPO}@main: branch 'main' does not match default branch 'master'"
+            )),
+        "expected default-branch skip log, got:\n{captured}"
+    );
+    assert!(
+        captured.contains(&format!(
+            "skipped {REPO}@master: branch 'master' is not in events.push.branches [main]"
+        )),
+        "expected explicit push.branches skip log, got:\n{captured}"
+    );
+    Ok(())
+}
+
 fn access_jwt(kid: &str, team_domain: &str) -> TestResult<String> {
     let mut jwt_header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
     jwt_header.kid = Some(kid.to_owned());

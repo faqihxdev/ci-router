@@ -14,7 +14,7 @@ use chrono::{DateTime, Datelike, Duration, TimeZone, Utc};
 use ci_router_protocol::PROTOCOL_VERSION;
 use ci_router_protocol::config::{
     CiConfig, ConcurrencyPolicy, DeployConfig, EventResolution, FallbackMode, JobTier,
-    ResolvedPlan, TriggerContext, TriggerKind, parse_cron_schedule,
+    ResolvedPlan, TriggerContext, TriggerKind, normalize_default_branch, parse_cron_schedule,
     steps_use_event_dependent_metadata, validate_secret_name, validate_secret_value,
 };
 use ci_router_protocol::obs;
@@ -764,7 +764,7 @@ impl BrokerState {
 
         // Tested-tree skip applies only to default-branch push runs matching the exact effective
         // plan, and never when steps reference event-dependent CI_ROUTER_* metadata variables.
-        let default_branch_str = req.default_branch.as_deref().unwrap_or("main");
+        let default_branch_str = normalize_default_branch(req.default_branch.as_deref());
         let event_dependent = req.plan.uses_event_dependent_metadata();
         if req.event_kind == TriggerKind::Push
             && req.ref_name == default_branch_str
@@ -919,7 +919,10 @@ impl BrokerState {
                 !record.is_deploy
                     && record.event_kind == TriggerKind::Push
                     && record.conclusion == Some(RunConclusion::Success)
-                    && deploy.allows_ref(&record.ref_name)
+                    && deploy.allows_ref(
+                        &record.ref_name,
+                        normalize_default_branch(check.default_branch.as_deref()),
+                    )
             }) else {
                 return;
             };
@@ -997,9 +1000,11 @@ impl BrokerState {
                 .await
             {
                 Ok(raw) => match raw.as_deref().map(CiConfig::parse_and_validate).transpose() {
-                    Ok(base) => {
-                        deploy.check_policy(base.as_ref().and_then(|c| c.deploy.as_ref()), ref_name)
-                    }
+                    Ok(base) => deploy.check_policy(
+                        base.as_ref().and_then(|c| c.deploy.as_ref()),
+                        ref_name,
+                        default_branch,
+                    ),
                     Err(err) => Err(err.to_string()),
                 },
                 Err(err) => {
@@ -2669,7 +2674,7 @@ impl BrokerState {
                 .default_branch_permits_deploy(
                     r.installation_id,
                     &r.repo_full_name,
-                    orig.default_branch.as_deref().unwrap_or("main"),
+                    normalize_default_branch(orig.default_branch.as_deref()),
                     &r.ref_name,
                     deploy,
                 )
@@ -2974,6 +2979,7 @@ impl BrokerState {
         let ctx = TriggerContext {
             kind: TriggerKind::Schedule,
             branch: sched.branch.clone(),
+            default_branch: None,
             is_draft: false,
             changed_files: None,
         };

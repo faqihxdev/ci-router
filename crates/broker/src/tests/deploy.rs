@@ -450,6 +450,7 @@ async fn pull_requests_schedules_and_unlisted_branches_never_deploy() -> TestRes
         let ctx = TriggerContext {
             kind,
             branch: "main".to_owned(),
+            default_branch: None,
             is_draft: false,
             changed_files: None,
         };
@@ -1214,5 +1215,113 @@ async fn deploy_missing_after_reconnect_fails_and_orphans_from_a_restart_expire(
         h.deploy_for("sha-2")?.conclusion,
         Some(RunConclusion::Failure)
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn deploy_defaults_to_non_main_default_branch() -> TestResult {
+    let mut h = Harness::new().await?;
+    h.set_secret("*", "TOKEN", GLOBAL_VALUE).await?;
+    let config = deploy_config(json!({
+        "deploy": { "steps": ["run-deploy"], "secrets": ["TOKEN"] }
+    }))?;
+    h.gh.set_config(REPO, "sha-master", &config).await;
+    h.gh.set_config(REPO, "master", &config).await;
+    h.gh.set_head(REPO, "heads/master", "sha-master", "tree-master")
+        .await;
+
+    async fn send_webhook(h: &Harness, event: &str, payload: Value) -> TestResult<Value> {
+        let body = payload.to_string();
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/webhooks/github")
+            .header("x-github-event", event)
+            .header(
+                "x-hub-signature-256",
+                sign_webhook(WEBHOOK_SECRET, body.as_bytes())?,
+            )
+            .body(Body::from(body))?;
+        let (status, resp) = h.call(req).await?;
+        assert_eq!(status, StatusCode::ACCEPTED, "{resp}");
+        Ok(serde_json::from_str(&resp)?)
+    }
+
+    // Push to `main` on a `master`-default repo must be ignored and must not deploy.
+    let ignored = send_webhook(
+        &h,
+        "push",
+        json!({
+            "ref": "refs/heads/main",
+            "after": "sha-master",
+            "head_commit": { "id": "sha-master", "tree_id": "tree-master" },
+            "installation": { "id": 7 },
+            "repository": {
+                "full_name": REPO,
+                "private": true,
+                "default_branch": "master",
+                "clone_url": format!("https://github.com/{REPO}.git")
+            }
+        }),
+    )
+    .await?;
+    assert_eq!(ignored["status"], "ignored");
+    h.assert_nothing_dispatched("push to main on master-default repo must not run");
+
+    // Push to `master` runs check, then dispatches deploy after check succeeds.
+    let enqueued = send_webhook(
+        &h,
+        "push",
+        json!({
+            "ref": "refs/heads/master",
+            "after": "sha-master",
+            "head_commit": { "id": "sha-master", "tree_id": "tree-master" },
+            "installation": { "id": 7 },
+            "repository": {
+                "full_name": REPO,
+                "private": true,
+                "default_branch": "master",
+                "clone_url": format!("https://github.com/{REPO}.git")
+            }
+        }),
+    )
+    .await?;
+    assert_eq!(enqueued["status"], "enqueued");
+    let check = h.only_dispatch()?;
+    assert!(!check.is_deploy);
+    h.finish(check.run_id, RunConclusion::Success).await;
+    let deploy = h.only_dispatch()?;
+    assert!(deploy.is_deploy);
+    assert_eq!(
+        deploy.secret_env.get("TOKEN").map(String::as_str),
+        Some(GLOBAL_VALUE)
+    );
+    h.finish(deploy.run_id, RunConclusion::Success).await;
+
+    // A rerequest omitting `default_branch` falls back to the stored origin default branch.
+    let rereq = send_webhook(
+        &h,
+        "check_suite",
+        json!({
+            "action": "rerequested",
+            "installation": { "id": 7 },
+            "repository": {
+                "full_name": REPO,
+                "private": true,
+                "clone_url": format!("https://github.com/{REPO}.git")
+            },
+            "check_suite": {
+                "head_sha": "sha-master",
+                "head_branch": "master",
+                "pull_requests": []
+            }
+        }),
+    )
+    .await?;
+    assert_eq!(rereq["status"], "enqueued");
+    let check2 = h.only_dispatch()?;
+    assert!(!check2.is_deploy);
+    h.finish(check2.run_id, RunConclusion::Success).await;
+    let deploy2 = h.only_dispatch()?;
+    assert!(deploy2.is_deploy);
     Ok(())
 }

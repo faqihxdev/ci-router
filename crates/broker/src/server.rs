@@ -19,7 +19,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use ci_router_protocol::config::{
     CiConfig, DeployConfig, EventResolution, TAG_REF_PREFIX, TriggerContext, TriggerKind,
-    generate_schema_json, normalize_git_sha,
+    generate_schema_json, normalize_default_branch, normalize_git_sha,
 };
 use ci_router_protocol::obs;
 use ci_router_protocol::routing::WorkerSnapshot;
@@ -742,6 +742,8 @@ pub struct ManualTriggerRequest {
     #[serde(default)]
     pub pr_number: Option<u64>,
     #[serde(default)]
+    pub default_branch: Option<String>,
+    #[serde(default)]
     pub is_draft: bool,
     /// Runs the config's `deploy` block, with its secrets, instead of the check steps.
     #[serde(default)]
@@ -797,6 +799,7 @@ async fn manual_trigger(
         let ctx = TriggerContext {
             kind,
             branch: req.ref_name.clone(),
+            default_branch: req.default_branch.clone(),
             is_draft: req.is_draft,
             changed_files: None,
         };
@@ -822,7 +825,7 @@ async fn manual_trigger(
             pr_number: req.pr_number,
             is_draft: req.is_draft,
             trusted_for_tested_tree: false,
-            default_branch: None,
+            default_branch: req.default_branch,
             commit_sha: req.commit_sha,
             tree_sha: req.tree_sha,
             base_sha: normalize_git_sha(req.base_sha.as_deref()).map(str::to_owned),
@@ -1640,7 +1643,7 @@ async fn authorized_push_deploy<'c>(
     ref_name: &str,
     cfg: &'c CiConfig,
 ) -> Option<&'c DeployConfig> {
-    let deploy = cfg.deploy_for_ref(ref_name)?;
+    let deploy = cfg.deploy_for_ref(ref_name, default_branch)?;
     let allowed = ref_name == default_branch
         || broker
             .default_branch_permits_deploy(
@@ -1707,21 +1710,32 @@ async fn handle_push_webhook(
     installation_id: Option<u64>,
     clone_url: String,
 ) -> Result<(StatusCode, Json<WebhookResponse>), ApiError> {
+    let ignore_push = |target: &str, reason: &str| {
+        obs::log_event(
+            "webhook_ignored_push",
+            "broker",
+            &format!("skipped {}@{target}: {reason}", repo.full_name),
+        );
+        ignored_webhook(reason)
+    };
     if payload.deleted {
-        return Ok(ignored_webhook("branch deleted"));
+        return Ok(ignore_push(
+            payload.git_ref.as_deref().unwrap_or("<missing>"),
+            "branch deleted",
+        ));
     }
     let Some(git_ref) = payload.git_ref.as_deref() else {
-        return Ok(ignored_webhook("missing ref"));
+        return Ok(ignore_push("<missing>", "missing ref"));
     };
     let is_tag = git_ref.starts_with(TAG_REF_PREFIX);
     let branch = match git_ref.strip_prefix("refs/heads/") {
         // Git allows a branch literally named `refs/tags/v1`, which would pass as a tag.
         Some(name) if name.starts_with("refs/") => {
-            return Ok(ignored_webhook("ambiguous branch name"));
+            return Ok(ignore_push(git_ref, "ambiguous branch name"));
         }
         Some(name) => name,
         None if is_tag => git_ref,
-        None => return Ok(ignored_webhook("non-branch ref")),
+        None => return Ok(ignore_push(git_ref, "non-branch ref")),
     };
     // `after` is the tag object, not the commit, for annotated tags.
     let tagged_commit = payload
@@ -1730,16 +1744,22 @@ async fn handle_push_webhook(
         .and_then(|c| c.id.as_deref())
         .filter(|_| is_tag);
     let Some(after) = tagged_commit.or(payload.after.as_deref()) else {
-        return Ok(ignored_webhook("missing after sha"));
+        return Ok(ignore_push(branch, "missing after sha"));
     };
     if after.chars().all(|c| c == '0') {
-        return Ok(ignored_webhook("zero after sha"));
+        return Ok(ignore_push(branch, "zero after sha"));
     }
     let Some(inst_id) = installation_id else {
-        return Ok(ignored_webhook("missing installation id"));
+        return Ok(ignore_push(branch, "missing installation id"));
     };
 
-    let default_branch = repo.default_branch.as_deref().unwrap_or("main");
+    let resolved_default_branch = repo
+        .default_branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let default_branch = normalize_default_branch(resolved_default_branch.as_deref());
     let Some(raw_cfg) = broker
         .github
         .fetch_ci_config(inst_id, &repo.full_name, after)
@@ -1749,7 +1769,7 @@ async fn handle_push_webhook(
         if branch == default_branch {
             let _ = broker.store.delete_repo_schedule(&repo.full_name);
         }
-        return Ok(ignored_webhook("repository has no .ci.json"));
+        return Ok(ignore_push(branch, "repository has no .ci.json"));
     };
 
     let cfg = CiConfig::parse_and_validate(&raw_cfg).map_err(BrokerError::CiConfig)?;
@@ -1763,7 +1783,8 @@ async fn handle_push_webhook(
     )
     .await;
     if is_tag && deploy.is_none() {
-        return Ok(ignored_webhook(
+        return Ok(ignore_push(
+            branch,
             "tag does not deploy (other tags stay on GitHub Actions)",
         ));
     }
@@ -1774,7 +1795,7 @@ async fn handle_push_webhook(
             let _ = broker.store.upsert_repo_schedule(&RepoScheduleRecord {
                 repo_full_name: repo.full_name.clone(),
                 installation_id: Some(inst_id),
-                branch: sched.branch.clone(),
+                branch: sched.effective_branch(default_branch).to_owned(),
                 clone_url: clone_url.clone(),
                 cron_expr: sched.cron.clone(),
                 config_json: raw_cfg.clone(),
@@ -1820,6 +1841,7 @@ async fn handle_push_webhook(
     let ctx = TriggerContext {
         kind: TriggerKind::Push,
         branch: branch.to_owned(),
+        default_branch: resolved_default_branch.clone(),
         is_draft: false,
         changed_files,
     };
@@ -1836,6 +1858,7 @@ async fn handle_push_webhook(
 
     let tree_sha = payload.head_commit.as_ref().and_then(|c| c.tree_id.clone());
 
+    let mut stale_deploy_logged = false;
     if immediate_deploy.is_some()
         && is_stale_push_deploy(broker, inst_id, repo, branch, after).await?
     {
@@ -1847,6 +1870,7 @@ async fn handle_push_webhook(
                 repo.full_name
             ),
         );
+        stale_deploy_logged = true;
         immediate_deploy = None;
         skip_reason = Some("a newer commit already deployed".to_owned());
     }
@@ -1863,7 +1887,7 @@ async fn handle_push_webhook(
                 pr_number: None,
                 is_draft: false,
                 trusted_for_tested_tree: false,
-                default_branch: repo.default_branch.clone(),
+                default_branch: resolved_default_branch.clone(),
                 commit_sha: after.to_owned(),
                 tree_sha: tree_sha.clone(),
                 base_sha: normalize_git_sha(payload.before.as_deref()).map(str::to_owned),
@@ -1875,9 +1899,11 @@ async fn handle_push_webhook(
         run_id = Some(run.id);
     }
     if run_id.is_none() {
-        return Ok(ignored_webhook(
-            skip_reason.as_deref().unwrap_or("nothing to run"),
-        ));
+        let reason = skip_reason.as_deref().unwrap_or("nothing to run");
+        if stale_deploy_logged {
+            return Ok(ignored_webhook(reason));
+        }
+        return Ok(ignore_push(branch, reason));
     }
 
     Ok((
@@ -1959,13 +1985,24 @@ async fn handle_pr_webhook(
     let ctx = TriggerContext {
         kind: TriggerKind::PullRequest,
         branch: pr.head.git_ref.clone(),
+        default_branch: repo.default_branch.clone(),
         is_draft: pr.draft,
         changed_files,
     };
 
     let plan = match cfg.resolve(&ctx).map_err(BrokerError::CiConfig)? {
         EventResolution::Run(p) => *p,
-        EventResolution::Skip(reason) => return Ok(ignored_webhook(&reason)),
+        EventResolution::Skip(reason) => {
+            obs::log_event(
+                "webhook_ignored_pr",
+                "broker",
+                &format!(
+                    "skipped {}#{} ({}): {reason}",
+                    repo.full_name, pr.number, pr.head.git_ref
+                ),
+            );
+            return Ok(ignored_webhook(&reason));
+        }
     };
 
     // Resolve tree_sha best-effort so passing non-draft PR runs populate tested_trees.
@@ -2159,15 +2196,48 @@ async fn enqueue_rerequest(
         return Ok(ignored_webhook("repository has no .ci.json"));
     };
     let cfg = CiConfig::parse_and_validate(&raw_cfg).map_err(BrokerError::CiConfig)?;
+    let prior_origin =
+        match broker
+            .store
+            .find_earliest_run_origin(&repo.full_name, &event_kind, &branch, head_sha)
+        {
+            Ok(found) => found,
+            Err(err) => {
+                obs::report_error("find_earliest_run_origin", "broker", &repo.full_name, &err);
+                None
+            }
+        };
+    let origin_created_at = prior_origin.as_ref().map(|info| info.origin_created_at);
+    let resolved_default_branch = repo
+        .default_branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            prior_origin
+                .and_then(|info| info.default_branch)
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+        });
+    let default_branch = normalize_default_branch(resolved_default_branch.as_deref());
     let ctx = TriggerContext {
         kind: event_kind,
         branch: branch.clone(),
+        default_branch: resolved_default_branch.clone(),
         is_draft,
         changed_files: None,
     };
     let mut plan = match cfg.resolve(&ctx).map_err(BrokerError::CiConfig)? {
         EventResolution::Run(p) => *p,
-        EventResolution::Skip(reason) => return Ok(ignored_webhook(&reason)),
+        EventResolution::Skip(reason) => {
+            obs::log_event(
+                "webhook_ignored_rerequest",
+                "broker",
+                &format!("skipped {}@{branch}: {reason}", repo.full_name),
+            );
+            return Ok(ignored_webhook(&reason));
+        }
     };
     // Explicit re-request should always re-run rather than hit tested-tree cache.
     plan.tested_tree_skip = false;
@@ -2178,7 +2248,6 @@ async fn enqueue_rerequest(
             .store
             .has_authorized_push_deploy(&repo.full_name, &branch, head_sha)
             .map_err(BrokerError::Store)?;
-        let default_branch = repo.default_branch.as_deref().unwrap_or("main");
         if !pushed
             || !broker
                 .default_branch_permits_deploy(
@@ -2200,23 +2269,6 @@ async fn enqueue_rerequest(
         .await
         .ok()
         .map(|h| h.tree_sha);
-
-    let prior_origin =
-        match broker
-            .store
-            .find_earliest_run_origin(&repo.full_name, &event_kind, &branch, head_sha)
-        {
-            Ok(found) => found,
-            Err(err) => {
-                obs::report_error("find_earliest_run_origin", "broker", &repo.full_name, &err);
-                None
-            }
-        };
-    let origin_created_at = prior_origin.as_ref().map(|info| info.origin_created_at);
-    let resolved_default_branch = repo
-        .default_branch
-        .clone()
-        .or_else(|| prior_origin.and_then(|info| info.default_branch));
 
     let run = broker
         .enqueue_run_with_origin(

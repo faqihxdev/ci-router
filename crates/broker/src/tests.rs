@@ -371,6 +371,7 @@ fn sample_plan(tested_tree_skip: bool) -> TestResult<ci_router_protocol::config:
     match cfg.resolve(&TriggerContext {
         kind: TriggerKind::Manual,
         branch: "main".to_owned(),
+        default_branch: None,
         is_draft: false,
         changed_files: None,
     })? {
@@ -2334,6 +2335,7 @@ async fn tested_tree_accuracy_trust_boundary_and_push_coalescing_order() -> Test
     let pr_plan = match mismatch_cfg.resolve(&TriggerContext {
         kind: TriggerKind::PullRequest,
         branch: "feat/x".to_owned(),
+        default_branch: None,
         is_draft: false,
         changed_files: None,
     })? {
@@ -2343,6 +2345,7 @@ async fn tested_tree_accuracy_trust_boundary_and_push_coalescing_order() -> Test
     let push_plan = match mismatch_cfg.resolve(&TriggerContext {
         kind: TriggerKind::Push,
         branch: "main".to_owned(),
+        default_branch: None,
         is_draft: false,
         changed_files: None,
     })? {
@@ -3566,6 +3569,7 @@ async fn schedule_branch_change_replaces_old_row_and_auto_overflow_requires_gith
         cfg_cancel.resolve(&ci_router_protocol::config::TriggerContext {
             kind: TriggerKind::Push,
             branch: "main".to_owned(),
+            default_branch: None,
             is_draft: false,
             changed_files: None,
         })?
@@ -4506,6 +4510,7 @@ async fn broker_persists_and_dispatches_job_env_metadata_and_invalidates_tested_
     .resolve(&TriggerContext {
         kind: TriggerKind::PullRequest,
         branch: "feat/env".to_owned(),
+        default_branch: None,
         is_draft: false,
         changed_files: None,
     })? {
@@ -4616,6 +4621,7 @@ async fn broker_persists_and_dispatches_job_env_metadata_and_invalidates_tested_
     .resolve(&TriggerContext {
         kind: TriggerKind::Push,
         branch: "main".to_owned(),
+        default_branch: None,
         is_draft: false,
         changed_files: None,
     })? {
@@ -4695,6 +4701,7 @@ async fn tested_tree_skip_disabled_for_event_dependent_steps_and_zero_before_sha
     .resolve(&TriggerContext {
         kind: TriggerKind::PullRequest,
         branch: "feat/evt".to_owned(),
+        default_branch: None,
         is_draft: false,
         changed_files: None,
     })? {
@@ -7198,6 +7205,7 @@ fn github_overflow_plan() -> TestResult<ci_router_protocol::config::ResolvedPlan
     match ci_cfg.resolve(&TriggerContext {
         kind: TriggerKind::PullRequest,
         branch: "feat/overflow-guard".to_owned(),
+        default_branch: None,
         is_draft: false,
         changed_files: None,
     })? {
