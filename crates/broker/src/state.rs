@@ -205,6 +205,12 @@ pub struct BrokerState {
     secrets: Option<SecretCipher>,
 }
 
+enum FallbackDispatchOutcome {
+    Dispatched,
+    NotClaimed,
+    CancelledByPolicy(String),
+}
+
 enum DeploySecretsError {
     /// Permanent until an operator acts, so the run must fail. Safe to show publicly.
     Blocked(String),
@@ -938,6 +944,37 @@ impl BrokerState {
         deploy: &DeployConfig,
     ) -> Result<(), BrokerError> {
         let record = &check.record;
+        if self.config.github.is_some()
+            && let Some(inst_id) = record.installation_id
+        {
+            if !self.is_installation_allowed(Some(inst_id)) {
+                obs::log_event(
+                    "deploy_skipped_policy",
+                    "broker",
+                    &format!(
+                        "run {}: skipped post-check deploy (installation {} not allowlisted)",
+                        record.id, inst_id
+                    ),
+                );
+                return Ok(());
+            }
+            if !self
+                .github
+                .fetch_repo_private(inst_id, &record.repo_full_name)
+                .await?
+            {
+                let _ = self.store.delete_repo_schedule(&record.repo_full_name);
+                obs::log_event(
+                    "deploy_skipped_policy",
+                    "broker",
+                    &format!(
+                        "run {}: skipped post-check deploy (repository {} is public)",
+                        record.id, record.repo_full_name
+                    ),
+                );
+                return Ok(());
+            }
+        }
         let origin = check.origin_created_at.unwrap_or(record.created_at);
         // A re-run of an old commit must not roll back a newer commit's deploy.
         if self.store.has_newer_push_deploy(
@@ -1091,7 +1128,7 @@ impl BrokerState {
         installation_id.is_some_and(|id| gh.allowed_installation_ids.contains(&id))
     }
 
-    async fn cancel_queued_policy(&self, mut stored: StoredRun, reason: &str) {
+    async fn cancel_queued_policy(&self, stored: &mut StoredRun, reason: &str) {
         let run_id = stored.record.id;
         let now = Utc::now();
         match self
@@ -1109,7 +1146,7 @@ impl BrokerState {
         stored.record.conclusion = Some(RunConclusion::Cancelled);
         stored.record.summary = Some(reason.to_owned());
         stored.record.finished_at = Some(now);
-        self.emit_event(SseEvent::RunUpdated(Box::new(stored.record)));
+        self.emit_event(SseEvent::RunUpdated(Box::new(stored.record.clone())));
         obs::log_event(
             "run_cancelled_policy",
             "broker",
@@ -1308,10 +1345,53 @@ impl BrokerState {
                 && stored.record.installation_id.is_some()
                 && !self.is_installation_allowed(stored.record.installation_id)
             {
-                self.cancel_queued_policy(stored, "installation is not allowlisted")
+                self.cancel_queued_policy(&mut stored, "installation is not allowlisted")
                     .await;
                 continue;
             }
+
+            let secret_env = match self.deploy_secret_env(&stored) {
+                Ok(env) => env,
+                Err(DeploySecretsError::Blocked(reason)) => {
+                    if let Some(inst_id) = stored.record.installation_id
+                        && self.config.github.is_some()
+                    {
+                        match self
+                            .github
+                            .fetch_repo_private(inst_id, &stored.record.repo_full_name)
+                            .await
+                        {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                let _ = self
+                                    .store
+                                    .delete_repo_schedule(&stored.record.repo_full_name);
+                                self.cancel_queued_policy(
+                                    &mut stored,
+                                    "repository is public; private-only policy",
+                                )
+                                .await;
+                                continue;
+                            }
+                            Err(err) => {
+                                obs::report_error(
+                                    "verify_repo_private",
+                                    "broker",
+                                    &run_id.to_string(),
+                                    &err,
+                                );
+                                continue;
+                            }
+                        }
+                    }
+                    self.fail_queued_run(stored, &reason).await;
+                    continue;
+                }
+                Err(DeploySecretsError::Store(err)) => {
+                    obs::report_error("load_deploy_secrets", "broker", &run_id.to_string(), &err);
+                    continue;
+                }
+            };
 
             if let Some(worker_id) = decision.selected_worker {
                 if let Some(inst_id) = stored.record.installation_id
@@ -1328,7 +1408,7 @@ impl BrokerState {
                                 .store
                                 .delete_repo_schedule(&stored.record.repo_full_name);
                             self.cancel_queued_policy(
-                                stored,
+                                &mut stored,
                                 "repository is public; private-only policy",
                             )
                             .await;
@@ -1345,23 +1425,6 @@ impl BrokerState {
                         }
                     }
                 }
-
-                let secret_env = match self.deploy_secret_env(&stored) {
-                    Ok(env) => env,
-                    Err(DeploySecretsError::Blocked(reason)) => {
-                        self.fail_queued_run(stored, &reason).await;
-                        continue;
-                    }
-                    Err(DeploySecretsError::Store(err)) => {
-                        obs::report_error(
-                            "load_deploy_secrets",
-                            "broker",
-                            &run_id.to_string(),
-                            &err,
-                        );
-                        continue;
-                    }
-                };
 
                 let clone_token = if let Some(inst_id) = stored.record.installation_id
                     && self.config.github.is_some()
@@ -1568,8 +1631,11 @@ impl BrokerState {
                         }
                         OverflowQuotaCheck::Allowed => {
                             match self.dispatch_github_fallback(&mut stored, &workflow).await {
-                                // `false` means the run left the queue on its own meanwhile.
-                                Ok(_) => dispatched_overflow = true,
+                                Ok(
+                                    FallbackDispatchOutcome::Dispatched
+                                    | FallbackDispatchOutcome::NotClaimed
+                                    | FallbackDispatchOutcome::CancelledByPolicy(_),
+                                ) => dispatched_overflow = true,
                                 Err(err) => {
                                     obs::report_error(
                                         "github_overflow_dispatch",
@@ -1634,7 +1700,7 @@ impl BrokerState {
         &self,
         stored: &mut StoredRun,
         workflow: &str,
-    ) -> Result<bool, BrokerError> {
+    ) -> Result<FallbackDispatchOutcome, BrokerError> {
         if stored.record.is_deploy {
             return Err(BrokerError::BadRequest(
                 "deploy runs never overflow to GitHub Actions".to_owned(),
@@ -1651,10 +1717,10 @@ impl BrokerState {
         };
         if self.config.github.is_some() {
             if !self.is_installation_allowed(Some(inst_id)) {
-                self.cancel_queued_policy(stored.clone(), "installation is not allowlisted")
-                    .await;
-                return Err(BrokerError::BadRequest(
-                    "installation is not allowlisted".to_owned(),
+                let reason = "installation is not allowlisted";
+                self.cancel_queued_policy(stored, reason).await;
+                return Ok(FallbackDispatchOutcome::CancelledByPolicy(
+                    reason.to_owned(),
                 ));
             }
             if !self
@@ -1665,13 +1731,10 @@ impl BrokerState {
                 let _ = self
                     .store
                     .delete_repo_schedule(&stored.record.repo_full_name);
-                self.cancel_queued_policy(
-                    stored.clone(),
-                    "repository is public; private-only policy",
-                )
-                .await;
-                return Err(BrokerError::BadRequest(
-                    "repository is public; private-only policy".to_owned(),
+                let reason = "repository is public; private-only policy";
+                self.cancel_queued_policy(stored, reason).await;
+                return Ok(FallbackDispatchOutcome::CancelledByPolicy(
+                    reason.to_owned(),
                 ));
             }
         }
@@ -1683,7 +1746,7 @@ impl BrokerState {
             .store
             .try_claim_queued_for_fallback(run_id, &claim, now)?
         {
-            return Ok(false);
+            return Ok(FallbackDispatchOutcome::NotClaimed);
         }
         if let Err(err) = self
             .github
@@ -1719,7 +1782,7 @@ impl BrokerState {
                 stored.record.id, workflow
             ),
         );
-        Ok(true)
+        Ok(FallbackDispatchOutcome::Dispatched)
     }
 
     pub async fn handle_worker_connect(
@@ -2881,8 +2944,13 @@ impl BrokerState {
                 )
             })?;
         match self.dispatch_github_fallback(&mut stored, &workflow).await {
-            Ok(true) => Ok(stored.record),
-            Ok(false) => Err(BrokerError::Conflict("run is no longer queued".to_owned())),
+            Ok(FallbackDispatchOutcome::Dispatched) => Ok(stored.record),
+            Ok(FallbackDispatchOutcome::NotClaimed) => {
+                Err(BrokerError::Conflict("run is no longer queued".to_owned()))
+            }
+            Ok(FallbackDispatchOutcome::CancelledByPolicy(reason)) => {
+                Err(BrokerError::BadRequest(reason))
+            }
             Err(err) => {
                 self.record_fallback_error(&mut stored, &err.to_string());
                 Err(err)

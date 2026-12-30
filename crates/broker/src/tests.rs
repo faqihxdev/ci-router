@@ -48,6 +48,7 @@ struct MockGitHubClient {
     pull_requests: Mutex<HashMap<(String, u64), PullRequestInfo>>,
     heads: Mutex<HashMap<(String, String), CommitHead>>,
     public_repos: Mutex<HashSet<String>>,
+    fail_repo_private: Mutex<HashSet<String>>,
     created_check_runs: Mutex<Vec<(String, CheckRunUpdate)>>,
     updated_check_runs: Mutex<Vec<(String, u64, CheckRunUpdate)>>,
     dispatched_workflows: Mutex<Vec<(String, String, String)>>,
@@ -65,6 +66,7 @@ impl MockGitHubClient {
             pull_requests: Mutex::new(HashMap::new()),
             heads: Mutex::new(HashMap::new()),
             public_repos: Mutex::new(HashSet::new()),
+            fail_repo_private: Mutex::new(HashSet::new()),
             created_check_runs: Mutex::new(Vec::new()),
             updated_check_runs: Mutex::new(Vec::new()),
             dispatched_workflows: Mutex::new(Vec::new()),
@@ -185,7 +187,14 @@ impl GitHubClient for MockGitHubClient {
         _installation_id: u64,
         repo_full_name: &'a str,
     ) -> BoxFuture<'a, Result<bool, GitHubError>> {
-        Box::pin(async move { Ok(!self.public_repos.lock().await.contains(repo_full_name)) })
+        Box::pin(async move {
+            if self.fail_repo_private.lock().await.contains(repo_full_name) {
+                return Err(GitHubError::Parse(
+                    "simulated fetch_repo_private error".to_owned(),
+                ));
+            }
+            Ok(!self.public_repos.lock().await.contains(repo_full_name))
+        })
     }
 
     fn mint_clone_token<'a>(

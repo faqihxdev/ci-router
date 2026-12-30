@@ -784,8 +784,22 @@ async fn manual_trigger(
             .plan(req.config.check_name(), config_hash)
             .map_err(BrokerError::CiConfig)?;
         // Private clones need an installation token, which must only ever reach GitHub itself.
-        let github_url = format!("https://github.com/{}.git", req.repo_full_name);
-        let installation_id = if req.clone_url.eq_ignore_ascii_case(&github_url) {
+        let is_github_host = reqwest::Url::parse(&req.clone_url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .is_some_and(|h| {
+                h.eq_ignore_ascii_case("github.com")
+                    || h.to_ascii_lowercase().ends_with(".github.com")
+            });
+        let matches_github_repo = is_github_host && {
+            let trimmed = req
+                .clone_url
+                .trim_end_matches('/')
+                .strip_suffix(".git")
+                .unwrap_or(req.clone_url.trim_end_matches('/'));
+            trimmed.eq_ignore_ascii_case(&format!("https://github.com/{}", req.repo_full_name))
+        };
+        let installation_id = if matches_github_repo {
             state
                 .broker
                 .store
@@ -794,9 +808,14 @@ async fn manual_trigger(
         } else {
             None
         };
-        if state.broker.config.github.is_some()
-            && let Some(inst_id) = installation_id
-        {
+        if state.broker.config.github.is_some() && is_github_host {
+            let Some(inst_id) = installation_id else {
+                return Err(BrokerError::BadRequest(
+                    "cannot trigger a GitHub deploy without a known private installation"
+                        .to_owned(),
+                )
+                .into());
+            };
             if !state.broker.is_installation_allowed(Some(inst_id)) {
                 return Err(
                     BrokerError::BadRequest("installation is not allowlisted".to_owned()).into(),
@@ -817,6 +836,7 @@ async fn manual_trigger(
         }
         (plan, installation_id)
     } else {
+        // Non-deploy manual triggers support local proof repos without GitHub credentials.
         let ctx = TriggerContext {
             kind,
             branch: req.ref_name.clone(),
