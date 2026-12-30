@@ -27,7 +27,7 @@ impl Drop for Harness {
     }
 }
 
-fn write_key_file(path: &std::path::Path) -> TestResult {
+pub(super) fn write_key_file(path: &std::path::Path) -> TestResult {
     std::fs::write(path, crate::generate_key_hex()?)?;
     #[cfg(unix)]
     {
@@ -95,6 +95,7 @@ impl Harness {
                 private_key_pem_path: None,
                 webhook_secret: WEBHOOK_SECRET.to_owned(),
                 api_base_url: "https://api.github.com".to_owned(),
+                allowed_installation_ids: Vec::new(),
             });
         cfg.normalize_and_validate()?;
 
@@ -846,6 +847,27 @@ async fn admin_trigger_deploys_and_other_triggers_never_arm_one() -> TestResult 
     h.finish(check.run_id, RunConclusion::Success).await;
     h.assert_nothing_dispatched("only a verified push arms a deploy");
 
+    // A GitHub deploy trigger without any known installation is rejected.
+    let (status, _) = h
+        .api(
+            Method::POST,
+            "/api/trigger",
+            ADMIN,
+            trigger(json!({ "deploy": true }))?,
+        )
+        .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    h.assert_nothing_dispatched("GitHub deploy without installation must not run");
+
+    // Once a verified push records the private installation, manual deploy succeeds with a token.
+    h.push_main(
+        "sha-0",
+        &deploy_config(json!({ "deploy": { "enabled": false } }))?,
+    )
+    .await?;
+    let prior = h.only_dispatch()?;
+    h.finish(prior.run_id, RunConclusion::Success).await;
+
     let (status, _) = h
         .api(
             Method::POST,
@@ -860,6 +882,7 @@ async fn admin_trigger_deploys_and_other_triggers_never_arm_one() -> TestResult 
     assert_eq!(deploy.event_kind, Some(TriggerKind::Manual));
     assert_eq!(deploy.steps, ["run-deploy"]);
     assert_eq!(deploy.secret_env["TOKEN"], GLOBAL_VALUE);
+    assert!(deploy.clone_token.is_some());
     Ok(())
 }
 

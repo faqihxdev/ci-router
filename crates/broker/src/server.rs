@@ -784,8 +784,9 @@ async fn manual_trigger(
             .plan(req.config.check_name(), config_hash)
             .map_err(BrokerError::CiConfig)?;
         // Private clones need an installation token, which must only ever reach GitHub itself.
-        let github_url = format!("https://github.com/{}.git", req.repo_full_name);
-        let installation_id = if req.clone_url.eq_ignore_ascii_case(&github_url) {
+        let is_github_host = is_github_clone_host(&req.clone_url);
+        let matches_github_repo = is_canonical_github_repo_url(&req.clone_url, &req.repo_full_name);
+        let installation_id = if matches_github_repo {
             state
                 .broker
                 .store
@@ -794,8 +795,35 @@ async fn manual_trigger(
         } else {
             None
         };
+        if state.broker.config.github.is_some() && is_github_host {
+            let Some(inst_id) = installation_id else {
+                return Err(BrokerError::BadRequest(
+                    "cannot trigger a GitHub deploy without a known private installation"
+                        .to_owned(),
+                )
+                .into());
+            };
+            if !state.broker.is_installation_allowed(Some(inst_id)) {
+                return Err(
+                    BrokerError::BadRequest("installation is not allowlisted".to_owned()).into(),
+                );
+            }
+            if !state
+                .broker
+                .github
+                .fetch_repo_private(inst_id, &req.repo_full_name)
+                .await
+                .map_err(BrokerError::GitHub)?
+            {
+                return Err(BrokerError::BadRequest(
+                    "cannot trigger a public repository".to_owned(),
+                )
+                .into());
+            }
+        }
         (plan, installation_id)
     } else {
+        // Non-deploy manual triggers support local proof repos without GitHub credentials.
         let ctx = TriggerContext {
             kind,
             branch: req.ref_name.clone(),
@@ -836,6 +864,53 @@ async fn manual_trigger(
         .await?;
 
     Ok((StatusCode::CREATED, Json(run)))
+}
+
+fn is_github_clone_host(clone_url: &str) -> bool {
+    let trimmed = clone_url.trim();
+    let host_matches = |host: &str| {
+        let host = host.trim_end_matches('.');
+        host.eq_ignore_ascii_case("github.com")
+            || host.to_ascii_lowercase().ends_with(".github.com")
+    };
+    if let Ok(parsed) = reqwest::Url::parse(trimmed)
+        && let Some(host) = parsed.host_str()
+    {
+        return host_matches(host);
+    }
+    // Also recognize SCP-style Git remotes such as `git@github.com:owner/repo.git`.
+    if !trimmed.contains("://")
+        && let Some((left, path)) = trimmed.split_once(':')
+        && !path.is_empty()
+        && !left.contains('/')
+        && !left.contains('\\')
+    {
+        let host = left.rsplit_once('@').map_or(left, |(_, h)| h);
+        return host_matches(host);
+    }
+    false
+}
+
+fn is_canonical_github_repo_url(clone_url: &str, repo_full_name: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(clone_url.trim()) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    if !parsed.scheme().eq_ignore_ascii_case("https")
+        || !host.eq_ignore_ascii_case("github.com")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return false;
+    }
+    let path = parsed.path().trim_start_matches('/').trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    path.eq_ignore_ascii_case(repo_full_name)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1598,6 +1673,17 @@ async fn process_github_webhook(
     }
 
     let installation_id = payload.installation.as_ref().map(|i| i.id);
+    if !state.broker.is_installation_allowed(installation_id) {
+        obs::log_event(
+            "webhook_ignored_installation",
+            "broker",
+            &format!(
+                "ignored webhook for {} from unallowlisted installation {:?}",
+                repo.full_name, installation_id
+            ),
+        );
+        return Ok(ignored_webhook("installation is not allowlisted"));
+    }
     let clone_url = repo
         .clone_url
         .clone()
@@ -2188,7 +2274,7 @@ async fn enqueue_rerequest(
             .fetch_pull_request(inst_id, &repo.full_name, num)
             .await
             .map_err(BrokerError::GitHub)?;
-        if pr.head_repo_full_name != repo.full_name {
+        if pr.head_repo_full_name != repo.full_name || pr.base_repo_full_name != repo.full_name {
             obs::log_event(
                 "webhook_ignored_fork_pr",
                 "broker",
@@ -2198,6 +2284,19 @@ async fn enqueue_rerequest(
                 ),
             );
             return Ok(ignored_webhook("fork pull requests are rejected"));
+        }
+        if pr.head_sha != head_sha {
+            obs::log_event(
+                "webhook_ignored_stale_pr_rerequest",
+                "broker",
+                &format!(
+                    "ignored rerequest for {}#{} commit {head_sha} (current PR head is {})",
+                    repo.full_name, pr.number, pr.head_sha
+                ),
+            );
+            return Ok(ignored_webhook(
+                "rerequest commit does not match current pull request head",
+            ));
         }
         (
             if pr.head_ref.is_empty() {

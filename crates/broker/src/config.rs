@@ -42,6 +42,8 @@ pub struct GitHubAppConfig {
     pub webhook_secret: String,
     #[serde(default = "default_github_api_base_url")]
     pub api_base_url: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_installation_ids: Vec<u64>,
 }
 
 impl fmt::Debug for GitHubAppConfig {
@@ -52,6 +54,7 @@ impl fmt::Debug for GitHubAppConfig {
             .field("private_key_pem_path", &self.private_key_pem_path)
             .field("webhook_secret", &"[redacted]")
             .field("api_base_url", &self.api_base_url)
+            .field("allowed_installation_ids", &self.allowed_installation_ids)
             .finish()
     }
 }
@@ -246,6 +249,13 @@ impl BrokerConfig {
             if gh.api_base_url.is_empty() {
                 gh.api_base_url = default_github_api_base_url();
             }
+            if gh.allowed_installation_ids.contains(&0) {
+                return Err(BrokerConfigError::Validation(
+                    "github.allowedInstallationIds entries must be non-zero".to_owned(),
+                ));
+            }
+            gh.allowed_installation_ids.sort_unstable();
+            gh.allowed_installation_ids.dedup();
         }
         if let Some(billing) = &mut self.github_billing {
             billing.username = billing.username.trim().to_owned();

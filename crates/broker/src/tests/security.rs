@@ -229,6 +229,7 @@ async fn github_requests_stay_on_their_path_and_dispatch_uses_a_scoped_token() -
         private_key_pem_path: None,
         webhook_secret: "unused".to_owned(),
         api_base_url,
+        allowed_installation_ids: Vec::new(),
     })?;
 
     client
@@ -297,6 +298,7 @@ async fn api_errors_with_multibyte_text_are_truncated_safely() -> TestResult {
         private_key_pem_path: None,
         webhook_secret: "unused".to_owned(),
         api_base_url,
+        allowed_installation_ids: Vec::new(),
     })?;
     let Err(GitHubError::ApiStatus { message, .. }) = client.mint_clone_token(7, REPO).await else {
         return Err("expected an API status error".into());
@@ -1083,6 +1085,7 @@ async fn overflow_is_held_when_the_quota_is_malformed_or_stale() -> TestResult {
             private_key_pem_path: None,
             webhook_secret: "whsec".to_owned(),
             api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
         })
         .with_github_billing(GitHubBillingConfig {
             username: "test-owner".to_owned(),
@@ -1269,4 +1272,1139 @@ fn dashboard_requests_that_change_state_carry_the_csrf_header() {
         let call: String = ui[at..].chars().take(200).collect();
         assert!(call.contains(r#""X-Ci-Router-Csrf": "1""#), "{call}");
     }
+}
+
+#[tokio::test]
+async fn pr_rerequest_rejects_mismatched_head_sha() -> TestResult {
+    let tmp = TempDir::new()?;
+    let secret = "rereq-sha-secret";
+    let mock_gh = Arc::new(MockGitHubClient::new());
+    let ci_json = r#"{"steps": ["echo ok"]}"#;
+    mock_gh
+        .set_config("owner/priv", "sha-current", ci_json)
+        .await;
+    mock_gh
+        .set_config("owner/priv", "sha-foreign", ci_json)
+        .await;
+    mock_gh
+        .set_pull_request(
+            "owner/priv",
+            PullRequestInfo {
+                number: 103,
+                draft: false,
+                head_sha: "sha-current".to_owned(),
+                base_sha: "sha-base".to_owned(),
+                head_ref: "feat/safe".to_owned(),
+                head_repo_full_name: "owner/priv".to_owned(),
+                base_repo_full_name: "owner/priv".to_owned(),
+            },
+        )
+        .await;
+    mock_gh
+        .set_pull_request(
+            "owner/priv",
+            PullRequestInfo {
+                number: 104,
+                draft: false,
+                head_sha: "sha-base-mismatch".to_owned(),
+                base_sha: "sha-base".to_owned(),
+                head_ref: "feat/mismatch".to_owned(),
+                head_repo_full_name: "owner/priv".to_owned(),
+                base_repo_full_name: "other/priv".to_owned(),
+            },
+        )
+        .await;
+
+    let state = test_state_with_github(&tmp, Some(secret), mock_gh)?;
+    let app = build_router(Arc::clone(&state));
+
+    for (event, body) in [
+        (
+            "check_suite",
+            serde_json::json!({
+                "action": "rerequested",
+                "installation": { "id": 11 },
+                "repository": { "full_name": "owner/priv", "private": true, "default_branch": "main" },
+                "check_suite": {
+                    "head_sha": "sha-foreign",
+                    "head_branch": "feat/safe",
+                    "pull_requests": [{ "number": 103 }]
+                }
+            }),
+        ),
+        (
+            "check_run",
+            serde_json::json!({
+                "action": "rerequested",
+                "installation": { "id": 11 },
+                "repository": { "full_name": "owner/priv", "private": true, "default_branch": "main" },
+                "check_run": {
+                    "head_sha": "sha-foreign",
+                    "check_suite": {
+                        "head_sha": "sha-foreign",
+                        "head_branch": "feat/safe",
+                        "pull_requests": [{ "number": 103 }]
+                    }
+                }
+            }),
+        ),
+    ] {
+        let raw = body.to_string();
+        let sig = sign_webhook(secret, raw.as_bytes())?;
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/webhooks/github")
+                    .header("x-github-event", event)
+                    .header("x-hub-signature-256", sig)
+                    .body(Body::from(raw))?,
+            )
+            .await?;
+        assert_eq!(resp.status(), StatusCode::ACCEPTED);
+        let parsed: serde_json::Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+        assert_eq!(parsed["status"], "ignored", "{event}: {parsed}");
+        assert_eq!(
+            parsed["reason"],
+            "rerequest commit does not match current pull request head"
+        );
+    }
+    assert!(
+        state
+            .store
+            .list_runs_by_status(RunStatus::Queued, true, 50)?
+            .is_empty()
+    );
+
+    let base_mismatch = serde_json::json!({
+        "action": "rerequested",
+        "installation": { "id": 11 },
+        "repository": { "full_name": "owner/priv", "private": true, "default_branch": "main" },
+        "check_suite": {
+            "head_sha": "sha-base-mismatch",
+            "head_branch": "feat/mismatch",
+            "pull_requests": [{ "number": 104 }]
+        }
+    })
+    .to_string();
+    let sig = sign_webhook(secret, base_mismatch.as_bytes())?;
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/webhooks/github")
+                .header("x-github-event", "check_suite")
+                .header("x-hub-signature-256", sig)
+                .body(Body::from(base_mismatch))?,
+        )
+        .await?;
+    let parsed: serde_json::Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+    assert_eq!(parsed["status"], "ignored");
+    assert_eq!(parsed["reason"], "fork pull requests are rejected");
+
+    let valid = serde_json::json!({
+        "action": "rerequested",
+        "installation": { "id": 11 },
+        "repository": { "full_name": "owner/priv", "private": true, "default_branch": "main" },
+        "check_suite": {
+            "head_sha": "sha-current",
+            "head_branch": "feat/safe",
+            "pull_requests": [{ "number": 103 }]
+        }
+    })
+    .to_string();
+    let sig = sign_webhook(secret, valid.as_bytes())?;
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/webhooks/github")
+                .header("x-github-event", "check_suite")
+                .header("x-hub-signature-256", sig)
+                .body(Body::from(valid))?,
+        )
+        .await?;
+    let parsed: serde_json::Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+    assert_eq!(parsed["status"], "enqueued");
+    Ok(())
+}
+
+#[tokio::test]
+async fn repo_flipping_public_blocks_queued_dispatch_rerun_and_fallback() -> TestResult {
+    let tmp = TempDir::new()?;
+    let mock_gh = Arc::new(MockGitHubClient::new());
+    let state = test_state_with_github(&tmp, Some("whsec"), mock_gh.clone())?;
+
+    let mut plan = sample_plan(false)?;
+    plan.fallback = ci_router_protocol::config::FallbackConfig {
+        mode: ci_router_protocol::config::FallbackMode::Github,
+        after_minutes: 1,
+        workflow: Some("ci.yml".to_owned()),
+    };
+
+    // 1. Queued run whose repo flips public before manual GitHub overflow -> rejected, no
+    //    workflow_dispatch, and last SSE event stays Completed/Cancelled (never re-broadcasts Queued).
+    let mut sse = state.subscribe_events();
+    let mut req1 = enqueue_request(plan.clone());
+    req1.repo_full_name = "owner/went-public".to_owned();
+    req1.installation_id = Some(11);
+    let run1 = state.enqueue_run(req1).await?;
+    while sse.try_recv().is_ok() {}
+    mock_gh
+        .public_repos
+        .lock()
+        .await
+        .insert("owner/went-public".to_owned());
+    let Err(err) = state.manual_fallback(run1.id).await else {
+        return Err("expected public-repo fallback rejection".into());
+    };
+    assert!(
+        err.to_string().contains("public"),
+        "expected public-repo rejection, got {err}"
+    );
+    assert!(mock_gh.dispatched_workflows.lock().await.is_empty());
+    let stored1 = state.store.get_run(run1.id)?.ok_or("run1 missing")?;
+    assert_eq!(stored1.record.conclusion, Some(RunConclusion::Cancelled));
+    let mut run1_events = Vec::new();
+    while let Ok(ev) = sse.try_recv() {
+        if let ci_router_protocol::wire::SseEvent::RunUpdated(r) = ev
+            && r.id == run1.id
+        {
+            run1_events.push((r.status, r.conclusion));
+        }
+    }
+    assert_eq!(
+        run1_events,
+        vec![(RunStatus::Completed, Some(RunConclusion::Cancelled))],
+        "manual fallback policy cancel must not emit a trailing Queued event"
+    );
+
+    // 2. Queued run whose repo flips public before worker dispatch -> cancelled locally, never sent to worker.
+    mock_gh.public_repos.lock().await.clear();
+    let mut req2 = enqueue_request(sample_plan(false)?);
+    req2.repo_full_name = "owner/went-public".to_owned();
+    req2.installation_id = Some(11);
+    req2.commit_sha = "sha-dispatch-2".to_owned();
+    let run2 = state.enqueue_run(req2).await?;
+    let updates_before = mock_gh.updated_check_runs.lock().await.len();
+
+    mock_gh
+        .public_repos
+        .lock()
+        .await
+        .insert("owner/went-public".to_owned());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let conn = state.handle_worker_connect("vps-1".to_owned(), tx).await;
+    state
+        .handle_worker_message(
+            "vps-1",
+            conn,
+            WorkerToBroker::Hello {
+                capabilities: sample_capabilities("vps-1", 2),
+                guard_state: WorkerGuardState::Ready,
+                active_runs: Vec::new(),
+            },
+        )
+        .await;
+    // Drain the Welcome message and verify no DispatchJob was sent.
+    while let Ok(msg) = rx.try_recv() {
+        assert!(
+            !matches!(msg, BrokerToWorker::DispatchJob(_)),
+            "public repo run must never be dispatched: {msg:?}"
+        );
+    }
+    let stored2 = state.store.get_run(run2.id)?.ok_or("run2 missing")?;
+    assert_eq!(stored2.record.conclusion, Some(RunConclusion::Cancelled));
+    assert_eq!(
+        stored2.record.summary.as_deref(),
+        Some("repository is public; private-only policy")
+    );
+    assert_eq!(
+        mock_gh.updated_check_runs.lock().await.len(),
+        updates_before,
+        "must not post Check Run updates to a repo that flipped public"
+    );
+
+    // 3. Dashboard rerun of a run whose repo is now public -> rejected.
+    let Err(err) = state.rerun(run2.id).await else {
+        return Err("expected public-repo rerun rejection".into());
+    };
+    assert!(
+        err.to_string().contains("cannot rerun a public repository"),
+        "expected rerun public rejection, got {err}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn allowed_installation_ids_validates_and_enforces_across_broker_paths() -> TestResult {
+    let tmp = TempDir::new()?;
+    let mut bad_cfg = BrokerConfig::default()
+        .with_db_path(tmp.path().join("bad.db"))
+        .with_artifacts_dir(tmp.path().join("bad-art"))
+        .with_public_url("https://ci.example.com")
+        .with_github(GitHubAppConfig {
+            app_id: 1,
+            private_key_pem: "unused".to_owned(),
+            private_key_pem_path: None,
+            webhook_secret: "whsec".to_owned(),
+            api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: vec![0, 42],
+        });
+    assert!(bad_cfg.normalize_and_validate().is_err());
+
+    let mut cfg = BrokerConfig::default()
+        .with_db_path(tmp.path().join("broker.db"))
+        .with_artifacts_dir(tmp.path().join("artifacts"))
+        .with_public_url("https://ci.example.com")
+        .with_github(GitHubAppConfig {
+            app_id: 1,
+            private_key_pem: "unused".to_owned(),
+            private_key_pem_path: None,
+            webhook_secret: "whsec".to_owned(),
+            api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: vec![42, 42],
+        });
+    cfg.normalize_and_validate()?;
+    assert_eq!(
+        cfg.github
+            .as_ref()
+            .map(|g| g.allowed_installation_ids.as_slice()),
+        Some([42].as_slice())
+    );
+
+    let mock_gh = Arc::new(MockGitHubClient::new());
+    mock_gh
+        .set_config("owner/priv", "sha-ok", r#"{"steps": ["echo ok"]}"#)
+        .await;
+    let store = Store::open(&cfg.db_path)?;
+    let state = Arc::new(BrokerState::new(cfg, store, mock_gh.clone())?);
+    let app = build_router(Arc::clone(&state));
+
+    // 1. Webhook from unallowlisted installation -> ignored.
+    let bad_push = serde_json::json!({
+        "ref": "refs/heads/main",
+        "after": "sha-ok",
+        "installation": { "id": 99 },
+        "repository": { "full_name": "owner/priv", "private": true, "default_branch": "main" }
+    })
+    .to_string();
+    let sig = sign_webhook("whsec", bad_push.as_bytes())?;
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/webhooks/github")
+                .header("x-github-event", "push")
+                .header("x-hub-signature-256", sig)
+                .body(Body::from(bad_push))?,
+        )
+        .await?;
+    let parsed: serde_json::Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+    assert_eq!(parsed["status"], "ignored");
+    assert_eq!(parsed["reason"], "installation is not allowlisted");
+
+    // 2. Webhook from allowlisted installation -> enqueued.
+    let ok_push = serde_json::json!({
+        "ref": "refs/heads/main",
+        "after": "sha-ok",
+        "installation": { "id": 42 },
+        "repository": { "full_name": "owner/priv", "private": true, "default_branch": "main" }
+    })
+    .to_string();
+    let sig = sign_webhook("whsec", ok_push.as_bytes())?;
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/webhooks/github")
+                .header("x-github-event", "push")
+                .header("x-hub-signature-256", sig)
+                .body(Body::from(ok_push))?,
+        )
+        .await?;
+    let parsed: serde_json::Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+    assert_eq!(parsed["status"], "enqueued");
+
+    // 3. Previously queued run with an unallowlisted installation -> cancelled on dispatch, rerun rejected.
+    let mut bad_req = enqueue_request(sample_plan(false)?);
+    bad_req.repo_full_name = "owner/other".to_owned();
+    bad_req.installation_id = Some(99);
+    let bad_run = state.enqueue_run(bad_req).await?;
+    assert!(state.rerun(bad_run.id).await.is_err());
+
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let conn = state.handle_worker_connect("vps-1".to_owned(), tx).await;
+    state
+        .handle_worker_message(
+            "vps-1",
+            conn,
+            WorkerToBroker::Hello {
+                capabilities: sample_capabilities("vps-1", 2),
+                guard_state: WorkerGuardState::Ready,
+                active_runs: Vec::new(),
+            },
+        )
+        .await;
+    let mut dispatched_ids = Vec::new();
+    while let Ok(msg) = rx.try_recv() {
+        if let BrokerToWorker::DispatchJob(job) = msg {
+            dispatched_ids.push(job.run_id);
+        }
+    }
+    assert!(
+        !dispatched_ids.contains(&bad_run.id),
+        "unallowlisted installation run must not dispatch"
+    );
+    let stored_bad = state.store.get_run(bad_run.id)?.ok_or("bad_run missing")?;
+    assert_eq!(
+        stored_bad.record.summary.as_deref(),
+        Some("installation is not allowlisted")
+    );
+
+    // 4. Stored schedule from an unallowlisted installation -> pruned on tick.
+    state.store.upsert_repo_schedule(&RepoScheduleRecord {
+        repo_full_name: "owner/other".to_owned(),
+        installation_id: Some(99),
+        branch: "main".to_owned(),
+        clone_url: "https://github.com/owner/other.git".to_owned(),
+        cron_expr: "* * * * *".to_owned(),
+        config_json: r#"{"steps":["echo ok"],"events":{"schedule":{"cron":"* * * * *"}}}"#
+            .to_owned(),
+        last_triggered_at: None,
+    })?;
+    state.tick_schedules(Utc::now()).await;
+    assert!(state.store.list_repo_schedules()?.is_empty());
+
+    // 5. Fallback on an unallowlisted installation -> cancelled cleanly without workflow_dispatch.
+    let mut fb_stored = stored_bad.clone();
+    let fb_id = Uuid::new_v4();
+    fb_stored.record.id = fb_id;
+    fb_stored.record.repo_full_name = "owner/unallowlisted-fb".to_owned();
+    fb_stored.record.installation_id = Some(99);
+    fb_stored.record.status = RunStatus::Queued;
+    fb_stored.record.conclusion = None;
+    fb_stored.record.summary = None;
+    fb_stored.record.finished_at = None;
+    fb_stored.record.fallback = ci_router_protocol::config::FallbackConfig {
+        mode: ci_router_protocol::config::FallbackMode::Github,
+        after_minutes: 1,
+        workflow: Some("ci.yml".to_owned()),
+    };
+    state.store.insert_run(&fb_stored)?;
+    let mut sse = state.subscribe_events();
+    let Err(err) = state.manual_fallback(fb_id).await else {
+        return Err("expected unallowlisted fallback rejection".into());
+    };
+    assert!(err.to_string().contains("not allowlisted"), "{err}");
+    assert!(mock_gh.dispatched_workflows.lock().await.is_empty());
+    let mut fb_events = Vec::new();
+    while let Ok(ev) = sse.try_recv() {
+        if let ci_router_protocol::wire::SseEvent::RunUpdated(r) = ev
+            && r.id == fb_id
+        {
+            fb_events.push((r.status, r.conclusion));
+        }
+    }
+    assert_eq!(
+        fb_events,
+        vec![(RunStatus::Completed, Some(RunConclusion::Cancelled))]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn dispatch_fails_closed_on_privacy_check_error_and_recovers() -> TestResult {
+    let tmp = TempDir::new()?;
+    let mock_gh = Arc::new(MockGitHubClient::new());
+    mock_gh
+        .fail_repo_private
+        .lock()
+        .await
+        .insert("owner/flaky".to_owned());
+    let state = test_state_with_github(&tmp, Some("whsec"), mock_gh.clone())?;
+
+    let mut req = enqueue_request(sample_plan(false)?);
+    req.repo_full_name = "owner/flaky".to_owned();
+    req.installation_id = Some(11);
+    let run = state.enqueue_run(req).await?;
+
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let conn = state.handle_worker_connect("vps-1".to_owned(), tx).await;
+    state
+        .handle_worker_message(
+            "vps-1",
+            conn,
+            WorkerToBroker::Hello {
+                capabilities: sample_capabilities("vps-1", 2),
+                guard_state: WorkerGuardState::Ready,
+                active_runs: Vec::new(),
+            },
+        )
+        .await;
+    while let Ok(msg) = rx.try_recv() {
+        assert!(
+            !matches!(msg, BrokerToWorker::DispatchJob(_)),
+            "must fail closed when fetch_repo_private errors: {msg:?}"
+        );
+    }
+    let stored = state.store.get_run(run.id)?.ok_or("run missing")?;
+    assert_eq!(stored.record.status, RunStatus::Queued);
+
+    mock_gh.fail_repo_private.lock().await.clear();
+    state.schedule_pending().await;
+    let mut dispatched = false;
+    while let Ok(msg) = rx.try_recv() {
+        if let BrokerToWorker::DispatchJob(job) = msg
+            && job.run_id == run.id
+        {
+            dispatched = true;
+        }
+    }
+    assert!(
+        dispatched,
+        "run should dispatch once privacy check recovers"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn busy_worker_missing_secret_deploy_fails_immediately_without_blocking_other_runs()
+-> TestResult {
+    let tmp = TempDir::new()?;
+    let mock_gh = Arc::new(MockGitHubClient::new());
+    let state = test_state_with_github(&tmp, Some("whsec"), mock_gh)?;
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let conn = state.handle_worker_connect("vps-1".to_owned(), tx).await;
+    state
+        .handle_worker_message(
+            "vps-1",
+            conn,
+            WorkerToBroker::Hello {
+                capabilities: sample_capabilities("vps-1", 4),
+                guard_state: WorkerGuardState::Ready,
+                active_runs: Vec::new(),
+            },
+        )
+        .await;
+    while rx.try_recv().is_ok() {}
+
+    // 1. Occupy 1 of 4 slots with a long-running check.
+    let mut long_req = enqueue_request(sample_plan(false)?);
+    long_req.repo_full_name = "owner/long".to_owned();
+    long_req.installation_id = Some(11);
+    let long_run = state.enqueue_run(long_req).await?;
+    let mut long_dispatched = false;
+    while let Ok(msg) = rx.try_recv() {
+        if let BrokerToWorker::DispatchJob(job) = msg
+            && job.run_id == long_run.id
+        {
+            long_dispatched = true;
+        }
+    }
+    assert!(long_dispatched);
+
+    // 2. Enqueue a deploy missing ABSENT_KEY while the worker is busy.
+    let mut deploy_plan = sample_plan(false)?;
+    deploy_plan.is_deploy = true;
+    deploy_plan.deploy_secrets = vec!["ABSENT_KEY".to_owned()];
+    let mut deploy_req = enqueue_request(deploy_plan);
+    deploy_req.event_kind = TriggerKind::Push;
+    deploy_req.repo_full_name = "owner/app".to_owned();
+    deploy_req.installation_id = Some(11);
+    let deploy_run = state.enqueue_run(deploy_req).await?;
+    let stored_deploy = state
+        .store
+        .get_run(deploy_run.id)?
+        .ok_or("deploy missing")?;
+    assert_eq!(stored_deploy.record.status, RunStatus::Completed);
+    assert_eq!(
+        stored_deploy.record.conclusion,
+        Some(RunConclusion::Failure)
+    );
+
+    // 3. An unrelated check must dispatch immediately into one of the 3 remaining free slots.
+    let mut other_req = enqueue_request(sample_plan(false)?);
+    other_req.repo_full_name = "owner/other".to_owned();
+    other_req.installation_id = Some(11);
+    let other_run = state.enqueue_run(other_req).await?;
+    let mut other_dispatched = false;
+    while let Ok(msg) = rx.try_recv() {
+        if let BrokerToWorker::DispatchJob(job) = msg
+            && job.run_id == other_run.id
+        {
+            other_dispatched = true;
+        }
+    }
+    assert!(
+        other_dispatched,
+        "unrelated check must not be blocked behind a missing-secret deploy"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn automatic_overflow_policy_cancel_emits_no_queued_sse_or_stalled_alert() -> TestResult {
+    let tmp = TempDir::new()?;
+    let mock_gh = Arc::new(MockGitHubClient::new());
+    let alerts = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+    let alerts_srv = Arc::clone(&alerts);
+    let notify_app = axum::Router::new().route(
+        "/v1/notify",
+        axum::routing::post(move |body: String| {
+            let alerts_srv = Arc::clone(&alerts_srv);
+            async move {
+                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
+                    alerts_srv.lock().await.push(json);
+                }
+                StatusCode::OK
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let _notify_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, notify_app).await;
+    });
+    let notify_url = format!("http://{addr}/v1/notify");
+    let mut cfg = BrokerConfig::default()
+        .with_db_path(tmp.path().join("broker.db"))
+        .with_artifacts_dir(tmp.path().join("artifacts"))
+        .with_public_url("https://ci.example.com")
+        .with_github(GitHubAppConfig {
+            app_id: 1,
+            private_key_pem: "unused".to_owned(),
+            private_key_pem_path: None,
+            webhook_secret: "whsec".to_owned(),
+            api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
+        })
+        .with_notify_hub(NotifyHubConfig {
+            url: notify_url,
+            token: "tok".to_owned(),
+            topic: "ci".to_owned(),
+        });
+    cfg.normalize_and_validate()?;
+    let store = Store::open(&cfg.db_path)?;
+    let state = Arc::new(BrokerState::new(cfg, store, mock_gh.clone())?);
+
+    let mut plan = sample_plan(false)?;
+    plan.fallback = ci_router_protocol::config::FallbackConfig {
+        mode: ci_router_protocol::config::FallbackMode::Github,
+        after_minutes: 1,
+        workflow: Some("ci.yml".to_owned()),
+    };
+    let mut req = enqueue_request(plan);
+    req.repo_full_name = "owner/auto-pub".to_owned();
+    req.installation_id = Some(11);
+    let run = state.enqueue_run(req).await?;
+
+    // Backdate created_at past both overflow (1m) and stalled alert (30m).
+    backdate_run_created_at(&state.config.db_path, run.id, 35)?;
+
+    mock_gh
+        .public_repos
+        .lock()
+        .await
+        .insert("owner/auto-pub".to_owned());
+    let mut sse = state.subscribe_events();
+    state.schedule_pending().await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    let mut events = Vec::new();
+    while let Ok(ev) = sse.try_recv() {
+        if let ci_router_protocol::wire::SseEvent::RunUpdated(r) = ev
+            && r.id == run.id
+        {
+            events.push((r.status, r.conclusion));
+        }
+    }
+    assert_eq!(
+        events,
+        vec![(RunStatus::Completed, Some(RunConclusion::Cancelled))],
+        "automatic overflow policy cancel must not emit trailing Queued SSE"
+    );
+    assert!(mock_gh.dispatched_workflows.lock().await.is_empty());
+    assert!(
+        alerts.lock().await.is_empty(),
+        "policy-cancelled run must not trigger a stalled-queue alert"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mid_check_public_flip_and_manual_github_deploy_triggers_enforce_policy() -> TestResult {
+    let tmp = TempDir::new()?;
+    let mock_gh = Arc::new(MockGitHubClient::new());
+    let key_path = tmp.path().join("secrets.key");
+    super::deploy::write_key_file(&key_path)?;
+    let mut cfg = BrokerConfig::default()
+        .with_db_path(tmp.path().join("broker.db"))
+        .with_artifacts_dir(tmp.path().join("artifacts"))
+        .with_public_url("https://ci.example.com")
+        .with_admin_plaintext_token("admin-tok")
+        .with_require_admin_auth(true)
+        .with_secrets_key_path(&key_path)
+        .with_github(GitHubAppConfig {
+            app_id: 1,
+            private_key_pem: "unused".to_owned(),
+            private_key_pem_path: None,
+            webhook_secret: "whsec".to_owned(),
+            api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: vec![42],
+        });
+    cfg.normalize_and_validate()?;
+    let store = Store::open(&cfg.db_path)?;
+    let state = Arc::new(BrokerState::new(cfg, store, mock_gh.clone())?);
+    state.set_secret("*", "TOKEN", "secret-val")?;
+    let app = build_router(Arc::clone(&state));
+
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let conn = state.handle_worker_connect("vps-1".to_owned(), tx).await;
+    state
+        .handle_worker_message(
+            "vps-1",
+            conn,
+            WorkerToBroker::Hello {
+                capabilities: sample_capabilities("vps-1", 2),
+                guard_state: WorkerGuardState::Ready,
+                active_runs: Vec::new(),
+            },
+        )
+        .await;
+    while rx.try_recv().is_ok() {}
+
+    // 1. Push arms a post-check deploy; repo flips public while check runs -> no deploy enqueued or Check Run created.
+    let raw_cfg = serde_json::json!({
+        "steps": ["echo ok"],
+        "deploy": { "steps": ["echo ship"], "secrets": ["TOKEN"] }
+    })
+    .to_string();
+    mock_gh.set_config("owner/app", "sha-mid", &raw_cfg).await;
+    let push = serde_json::json!({
+        "ref": "refs/heads/main",
+        "after": "sha-mid",
+        "installation": { "id": 42 },
+        "repository": { "full_name": "owner/app", "private": true, "default_branch": "main" }
+    })
+    .to_string();
+    let sig = sign_webhook("whsec", push.as_bytes())?;
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/webhooks/github")
+                .header("x-github-event", "push")
+                .header("x-hub-signature-256", sig)
+                .body(Body::from(push))?,
+        )
+        .await?;
+    let parsed: serde_json::Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+    let check_id = Uuid::parse_str(parsed["runId"].as_str().ok_or("missing check runId")?)?;
+    while rx.try_recv().is_ok() {}
+
+    let created_before = mock_gh.created_check_runs.lock().await.len();
+    mock_gh
+        .public_repos
+        .lock()
+        .await
+        .insert("owner/app".to_owned());
+    state
+        .handle_worker_message(
+            "vps-1",
+            conn,
+            WorkerToBroker::JobFinished {
+                run_id: check_id,
+                conclusion: RunConclusion::Success,
+                summary: "ok".to_owned(),
+                duration_ms: 10,
+                artifacts: Vec::new(),
+            },
+        )
+        .await;
+    assert_eq!(
+        mock_gh.created_check_runs.lock().await.len(),
+        created_before,
+        "must not create a deploy Check Run after repo flips public mid-check"
+    );
+    while let Ok(msg) = rx.try_recv() {
+        assert!(!matches!(msg, BrokerToWorker::DispatchJob(_)));
+    }
+
+    // 2. Manual deploy triggers with GitHub URL variants against now-public repo -> 400.
+    let trigger_body = |repo: &str, url: &str| {
+        serde_json::json!({
+            "repoFullName": repo,
+            "refName": "main",
+            "commitSha": "sha-mid",
+            "cloneUrl": url,
+            "deploy": true,
+            "config": { "steps": ["echo ok"], "deploy": { "steps": ["echo ship"], "secrets": ["TOKEN"] } }
+        })
+        .to_string()
+    };
+    for url in [
+        "https://github.com/owner/app",
+        "https://github.com./owner/app",
+        "git@github.com:owner/app.git",
+        "github.com:owner/app.git",
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/trigger")
+                    .header("authorization", "Bearer admin-tok")
+                    .header("content-type", "application/json")
+                    .body(Body::from(trigger_body("owner/app", url)))?,
+            )
+            .await?;
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 for manual GitHub deploy URL {url}"
+        );
+    }
+
+    // 3. Manual deploy trigger against a repo whose stored installation is not allowlisted -> 400.
+    let mut foreign_req = enqueue_request(sample_plan(false)?);
+    foreign_req.repo_full_name = "owner/foreign".to_owned();
+    foreign_req.installation_id = Some(99);
+    foreign_req.plan.os = vec![ci_router_protocol::config::TargetOs::Macos];
+    let _ = state.enqueue_run(foreign_req).await?;
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/trigger")
+                .header("authorization", "Bearer admin-tok")
+                .header("content-type", "application/json")
+                .body(Body::from(trigger_body(
+                    "owner/foreign",
+                    "https://github.com/owner/foreign",
+                )))?,
+        )
+        .await?;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    while let Ok(msg) = rx.try_recv() {
+        assert!(!matches!(msg, BrokerToWorker::DispatchJob(_)));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn post_check_deploy_survives_transient_privacy_error_and_enforces_allowlist_and_missing_secret_policy()
+-> TestResult {
+    let tmp = TempDir::new()?;
+    let mock_gh = Arc::new(MockGitHubClient::new());
+    let key_path = tmp.path().join("secrets.key");
+    super::deploy::write_key_file(&key_path)?;
+    let build_state =
+        |allowlist: Vec<u64>, gh: Arc<MockGitHubClient>| -> TestResult<Arc<BrokerState>> {
+            let mut cfg = BrokerConfig::default()
+                .with_db_path(tmp.path().join("broker.db"))
+                .with_artifacts_dir(tmp.path().join("artifacts"))
+                .with_public_url("https://ci.example.com")
+                .with_admin_plaintext_token("admin-tok")
+                .with_require_admin_auth(true)
+                .with_secrets_key_path(&key_path)
+                .with_github(GitHubAppConfig {
+                    app_id: 1,
+                    private_key_pem: "unused".to_owned(),
+                    private_key_pem_path: None,
+                    webhook_secret: "whsec".to_owned(),
+                    api_base_url: "https://api.github.com".to_owned(),
+                    allowed_installation_ids: allowlist,
+                });
+            cfg.normalize_and_validate()?;
+            let store = Store::open(&cfg.db_path)?;
+            Ok(Arc::new(BrokerState::new(cfg, store, gh)?))
+        };
+
+    // 1. Transient GitHub error at check completion must enqueue the deploy and dispatch on recovery.
+    let state = build_state(vec![42], mock_gh.clone())?;
+    state.set_secret("*", "TOKEN", "secret-val")?;
+    let app = build_router(Arc::clone(&state));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let conn = state.handle_worker_connect("vps-1".to_owned(), tx).await;
+    state
+        .handle_worker_message(
+            "vps-1",
+            conn,
+            WorkerToBroker::Hello {
+                capabilities: sample_capabilities("vps-1", 2),
+                guard_state: WorkerGuardState::Ready,
+                active_runs: Vec::new(),
+            },
+        )
+        .await;
+    while rx.try_recv().is_ok() {}
+
+    let raw_cfg = serde_json::json!({
+        "steps": ["echo ok"],
+        "deploy": { "steps": ["echo ship"], "secrets": ["TOKEN"] }
+    })
+    .to_string();
+    mock_gh
+        .set_config("owner/flaky-deploy", "sha-1", &raw_cfg)
+        .await;
+    let push = serde_json::json!({
+        "ref": "refs/heads/main",
+        "after": "sha-1",
+        "installation": { "id": 42 },
+        "repository": { "full_name": "owner/flaky-deploy", "private": true, "default_branch": "main" }
+    })
+    .to_string();
+    let sig = sign_webhook("whsec", push.as_bytes())?;
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/webhooks/github")
+                .header("x-github-event", "push")
+                .header("x-hub-signature-256", sig)
+                .body(Body::from(push))?,
+        )
+        .await?;
+    let parsed: serde_json::Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+    let check_id = Uuid::parse_str(parsed["runId"].as_str().ok_or("missing check runId")?)?;
+    while rx.try_recv().is_ok() {}
+
+    mock_gh
+        .fail_repo_private
+        .lock()
+        .await
+        .insert("owner/flaky-deploy".to_owned());
+    state
+        .handle_worker_message(
+            "vps-1",
+            conn,
+            WorkerToBroker::JobFinished {
+                run_id: check_id,
+                conclusion: RunConclusion::Success,
+                summary: "ok".to_owned(),
+                duration_ms: 10,
+                artifacts: Vec::new(),
+            },
+        )
+        .await;
+
+    // Deploy must be queued (not lost) and not dispatched while GitHub is failing.
+    while let Ok(msg) = rx.try_recv() {
+        assert!(!matches!(msg, BrokerToWorker::DispatchJob(_)));
+    }
+    let queued = state
+        .store
+        .list_runs_by_status(RunStatus::Queued, true, 10)?;
+    assert_eq!(
+        queued.len(),
+        1,
+        "post-check deploy must remain queued on transient error"
+    );
+    assert!(queued[0].record.is_deploy);
+    let deploy_id = queued[0].record.id;
+
+    // Once GitHub recovers, scheduling dispatches the queued deploy.
+    mock_gh.fail_repo_private.lock().await.clear();
+    state.schedule_pending().await;
+    let mut deploy_dispatched = false;
+    while let Ok(msg) = rx.try_recv() {
+        if let BrokerToWorker::DispatchJob(job) = msg
+            && job.run_id == deploy_id
+        {
+            deploy_dispatched = true;
+        }
+    }
+    assert!(
+        deploy_dispatched,
+        "deploy must dispatch once GitHub recovers"
+    );
+
+    // 2. Missing-secret deploy whose repo flipped public cancels without updating GitHub Check Run.
+    let mut pub_deploy = queued[0].clone();
+    let pub_deploy_id = Uuid::new_v4();
+    pub_deploy.record.id = pub_deploy_id;
+    pub_deploy.record.repo_full_name = "owner/went-public-missing-secret".to_owned();
+    pub_deploy.record.concurrency_group = "owner/went-public-missing-secret:main".to_owned();
+    pub_deploy.record.status = RunStatus::Queued;
+    pub_deploy.record.conclusion = None;
+    pub_deploy.record.assigned_worker = None;
+    pub_deploy.record.started_at = None;
+    pub_deploy.record.finished_at = None;
+    pub_deploy.record.summary = None;
+    pub_deploy.record.check_run_id = Some(909);
+    pub_deploy.deploy_secrets = vec!["MISSING_SECRET".to_owned()];
+    state.store.insert_run(&pub_deploy)?;
+    mock_gh
+        .public_repos
+        .lock()
+        .await
+        .insert("owner/went-public-missing-secret".to_owned());
+    let updates_before = mock_gh.updated_check_runs.lock().await.len();
+    state.schedule_pending().await;
+    let stored_pub = state
+        .store
+        .get_run(pub_deploy_id)?
+        .ok_or("pub_deploy missing")?;
+    assert_eq!(stored_pub.record.status, RunStatus::Completed);
+    assert_eq!(stored_pub.record.conclusion, Some(RunConclusion::Cancelled));
+    assert!(
+        stored_pub
+            .record
+            .summary
+            .as_deref()
+            .is_some_and(|s| s.contains("public")),
+        "expected public-policy cancellation, got {:?}",
+        stored_pub.record.summary
+    );
+    assert_eq!(
+        mock_gh.updated_check_runs.lock().await.len(),
+        updates_before,
+        "must not post a missing-secret failure update to a repo that went public"
+    );
+
+    // 3. Check finishing for an installation removed from the allowlist skips post-check deploy & Check Run.
+    let tmp2 = TempDir::new()?;
+    let mock_gh2 = Arc::new(MockGitHubClient::new());
+    let mut cfg_open = BrokerConfig::default()
+        .with_db_path(tmp2.path().join("broker.db"))
+        .with_artifacts_dir(tmp2.path().join("artifacts"))
+        .with_public_url("https://ci.example.com")
+        .with_admin_plaintext_token("admin-tok")
+        .with_require_admin_auth(true)
+        .with_secrets_key_path(&key_path)
+        .with_github(GitHubAppConfig {
+            app_id: 1,
+            private_key_pem: "unused".to_owned(),
+            private_key_pem_path: None,
+            webhook_secret: "whsec".to_owned(),
+            api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
+        });
+    cfg_open.normalize_and_validate()?;
+    let state_open = Arc::new(BrokerState::new(
+        cfg_open,
+        Store::open(&tmp2.path().join("broker.db"))?,
+        mock_gh2.clone(),
+    )?);
+    let (tx_open, mut rx_open) = mpsc::unbounded_channel();
+    let conn_open = state_open
+        .handle_worker_connect("vps-1".to_owned(), tx_open)
+        .await;
+    state_open
+        .handle_worker_message(
+            "vps-1",
+            conn_open,
+            WorkerToBroker::Hello {
+                capabilities: sample_capabilities("vps-1", 2),
+                guard_state: WorkerGuardState::Ready,
+                active_runs: Vec::new(),
+            },
+        )
+        .await;
+    while rx_open.try_recv().is_ok() {}
+    mock_gh2
+        .set_config("owner/removed-inst", "sha-2", &raw_cfg)
+        .await;
+    let push_99 = serde_json::json!({
+        "ref": "refs/heads/main",
+        "after": "sha-2",
+        "installation": { "id": 99 },
+        "repository": { "full_name": "owner/removed-inst", "private": true, "default_branch": "main" }
+    })
+    .to_string();
+    let sig_99 = sign_webhook("whsec", push_99.as_bytes())?;
+    let resp = build_router(Arc::clone(&state_open))
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/webhooks/github")
+                .header("x-github-event", "push")
+                .header("x-hub-signature-256", sig_99)
+                .body(Body::from(push_99))?,
+        )
+        .await?;
+    let parsed_99: serde_json::Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+    let check_99_id = Uuid::parse_str(parsed_99["runId"].as_str().ok_or("missing runId")?)?;
+    drop(state_open);
+
+    // Restart broker with tighter allowlist [42] while installation 99's check is running.
+    let mut cfg_tight = BrokerConfig::default()
+        .with_db_path(tmp2.path().join("broker.db"))
+        .with_artifacts_dir(tmp2.path().join("artifacts"))
+        .with_public_url("https://ci.example.com")
+        .with_admin_plaintext_token("admin-tok")
+        .with_require_admin_auth(true)
+        .with_secrets_key_path(&key_path)
+        .with_github(GitHubAppConfig {
+            app_id: 1,
+            private_key_pem: "unused".to_owned(),
+            private_key_pem_path: None,
+            webhook_secret: "whsec".to_owned(),
+            api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: vec![42],
+        });
+    cfg_tight.normalize_and_validate()?;
+    let state_tight = Arc::new(BrokerState::new(
+        cfg_tight,
+        Store::open(&tmp2.path().join("broker.db"))?,
+        mock_gh2.clone(),
+    )?);
+    let (tx_tight, mut rx_tight) = mpsc::unbounded_channel();
+    let conn_tight = state_tight
+        .handle_worker_connect("vps-1".to_owned(), tx_tight)
+        .await;
+    state_tight
+        .handle_worker_message(
+            "vps-1",
+            conn_tight,
+            WorkerToBroker::Hello {
+                capabilities: sample_capabilities("vps-1", 2),
+                guard_state: WorkerGuardState::Ready,
+                active_runs: vec![ci_router_protocol::routing::ActiveRunSummary {
+                    run_id: check_99_id,
+                    repo: "owner/removed-inst".to_owned(),
+                    ref_name: "main".to_owned(),
+                    tier: JobTier::Light,
+                    current_step: Some("echo ok".to_owned()),
+                    step_index: 0,
+                    total_steps: 1,
+                    started_at: Utc::now(),
+                }],
+            },
+        )
+        .await;
+    while rx_tight.try_recv().is_ok() {}
+    let created_before = mock_gh2.created_check_runs.lock().await.len();
+    state_tight
+        .handle_worker_message(
+            "vps-1",
+            conn_tight,
+            WorkerToBroker::JobFinished {
+                run_id: check_99_id,
+                conclusion: RunConclusion::Success,
+                summary: "ok".to_owned(),
+                duration_ms: 10,
+                artifacts: Vec::new(),
+            },
+        )
+        .await;
+    assert_eq!(
+        mock_gh2.created_check_runs.lock().await.len(),
+        created_before,
+        "unallowlisted installation must not create a post-check deploy Check Run"
+    );
+    assert!(
+        state_tight
+            .store
+            .list_runs_by_status(RunStatus::Queued, true, 10)?
+            .is_empty(),
+        "unallowlisted installation must not enqueue a post-check deploy"
+    );
+    Ok(())
 }

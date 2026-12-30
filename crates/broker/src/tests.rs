@@ -48,6 +48,7 @@ struct MockGitHubClient {
     pull_requests: Mutex<HashMap<(String, u64), PullRequestInfo>>,
     heads: Mutex<HashMap<(String, String), CommitHead>>,
     public_repos: Mutex<HashSet<String>>,
+    fail_repo_private: Mutex<HashSet<String>>,
     created_check_runs: Mutex<Vec<(String, CheckRunUpdate)>>,
     updated_check_runs: Mutex<Vec<(String, u64, CheckRunUpdate)>>,
     dispatched_workflows: Mutex<Vec<(String, String, String)>>,
@@ -65,6 +66,7 @@ impl MockGitHubClient {
             pull_requests: Mutex::new(HashMap::new()),
             heads: Mutex::new(HashMap::new()),
             public_repos: Mutex::new(HashSet::new()),
+            fail_repo_private: Mutex::new(HashSet::new()),
             created_check_runs: Mutex::new(Vec::new()),
             updated_check_runs: Mutex::new(Vec::new()),
             dispatched_workflows: Mutex::new(Vec::new()),
@@ -185,7 +187,14 @@ impl GitHubClient for MockGitHubClient {
         _installation_id: u64,
         repo_full_name: &'a str,
     ) -> BoxFuture<'a, Result<bool, GitHubError>> {
-        Box::pin(async move { Ok(!self.public_repos.lock().await.contains(repo_full_name)) })
+        Box::pin(async move {
+            if self.fail_repo_private.lock().await.contains(repo_full_name) {
+                return Err(GitHubError::Parse(
+                    "simulated fetch_repo_private error".to_owned(),
+                ));
+            }
+            Ok(!self.public_repos.lock().await.contains(repo_full_name))
+        })
     }
 
     fn mint_clone_token<'a>(
@@ -355,6 +364,7 @@ fn test_state_with_github(
             private_key_pem_path: None,
             webhook_secret: secret.to_owned(),
             api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
         });
     }
     let store = Store::open(&cfg.db_path)?;
@@ -6543,6 +6553,7 @@ async fn github_check_run_rerequest_of_old_commit_does_not_clear_broken_head() -
             private_key_pem_path: None,
             webhook_secret: secret.to_owned(),
             api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
         })
         .with_notify_hub(NotifyHubConfig {
             url: format!("http://{addr}/v1/notify"),
@@ -7275,6 +7286,7 @@ async fn automatic_overflow_budget_guard_holds_queued_run_below_reserve() -> Tes
             private_key_pem_path: None,
             webhook_secret: "secret".to_owned(),
             api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
         })
         .with_github_billing(GitHubBillingConfig {
             username: "test-owner".to_owned(),
@@ -7393,6 +7405,7 @@ async fn fail_closed_overflow_guard_on_slow_first_fetch_401_and_missing_token() 
             private_key_pem_path: None,
             webhook_secret: "secret".to_owned(),
             api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
         })
         .with_github_billing(GitHubBillingConfig {
             username: "test-owner".to_owned(),
@@ -7495,6 +7508,7 @@ async fn fail_closed_overflow_guard_on_slow_first_fetch_401_and_missing_token() 
             private_key_pem_path: None,
             webhook_secret: "secret".to_owned(),
             api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
         })
         .with_github_billing(GitHubBillingConfig {
             username: "test-owner".to_owned(),
@@ -7570,6 +7584,7 @@ async fn fail_closed_overflow_guard_on_slow_first_fetch_401_and_missing_token() 
             private_key_pem_path: None,
             webhook_secret: "secret".to_owned(),
             api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
         })
         .with_github_billing(GitHubBillingConfig {
             username: "test-owner".to_owned(),
@@ -7671,6 +7686,7 @@ async fn month_rollover_invalidates_prior_month_blocked_quota_and_refreshes() ->
             private_key_pem_path: None,
             webhook_secret: "secret".to_owned(),
             api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
         })
         .with_github_billing(GitHubBillingConfig {
             username: "test-owner".to_owned(),
@@ -8038,6 +8054,7 @@ async fn missing_billing_token_keeps_missing_token_reason_across_month_rollover(
             private_key_pem_path: None,
             webhook_secret: "secret".to_owned(),
             api_base_url: "https://api.github.com".to_owned(),
+            allowed_installation_ids: Vec::new(),
         })
         .with_github_billing(GitHubBillingConfig {
             username: "test-owner".to_owned(),
