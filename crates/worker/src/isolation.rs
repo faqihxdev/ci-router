@@ -2604,7 +2604,7 @@ pub async fn cleanup_job_dir(job_dir: &Path) -> Result<(), IsolationError> {
     let mut last_err = None;
     for delay_ms in [120_u64, 250, 500, 0] {
         let target = job_dir.to_path_buf();
-        let res = tokio::task::spawn_blocking(move || remove_tree_no_follow(&target))
+        let res = tokio::task::spawn_blocking(move || remove_dir_all_with_repair(&target))
             .await
             .map_err(std::io::Error::other)
             .and_then(|inner| inner);
@@ -2664,190 +2664,94 @@ fn remove_link_entry(path: &Path, _meta: &std::fs::Metadata) -> std::io::Result<
     ignore_not_found(std::fs::remove_file(path))
 }
 
-#[cfg(windows)]
-fn try_remove_link_by_file_type(path: &Path, ft: std::fs::FileType) -> Option<std::io::Result<()>> {
-    use std::os::windows::fs::FileTypeExt;
-    // Removing a directory junction via `RemoveDirectoryW` needs DELETE, not LIST (`RD`), so
-    // Windows shell junctions such as `INetCache\Content.IE5` (`Everyone:(DENY)(RD)`) succeed
-    // without opening the link handle.
-    if ft.is_symlink_dir() {
-        Some(ignore_not_found(std::fs::remove_dir(path)))
-    } else if ft.is_symlink_file() {
-        Some(ignore_not_found(std::fs::remove_file(path)))
-    } else {
-        None
-    }
-}
-
-#[cfg(not(windows))]
-fn try_remove_link_by_file_type(path: &Path, ft: std::fs::FileType) -> Option<std::io::Result<()>> {
-    if ft.is_symlink() {
-        Some(ignore_not_found(std::fs::remove_file(path)))
-    } else {
-        None
-    }
-}
-
-fn make_removable_non_symlink(path: &Path) {
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return;
-    };
-    if is_reparse_or_symlink(&meta) {
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = meta.permissions().mode();
-        let wanted = if meta.is_dir() { 0o700 } else { 0o200 };
-        if (mode & wanted) != wanted {
-            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | wanted));
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let mut perms = meta.permissions();
-        if perms.readonly() {
-            #[expect(
-                clippy::permissions_set_readonly_false,
-                reason = "only compiled on non-Unix where readonly is a single attribute bit, not Unix mode bits"
-            )]
-            perms.set_readonly(false);
-            let _ = std::fs::set_permissions(path, perms);
-        }
-    }
-}
-
-fn remove_file_with_retry(path: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
-            make_removable_non_symlink(path);
-            ignore_not_found(std::fs::remove_file(path))
-        }
-        Err(err) => Err(err),
-    }
-}
-
-fn remove_dir_with_retry(path: &Path) -> std::io::Result<()> {
-    match std::fs::remove_dir(path) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
-            make_removable_non_symlink(path);
-            ignore_not_found(std::fs::remove_dir(path))
-        }
-        Err(err) => Err(err),
-    }
-}
-
-fn read_dir_with_retry(path: &Path) -> std::io::Result<Option<std::fs::ReadDir>> {
-    match std::fs::read_dir(path) {
-        Ok(rd) => Ok(Some(rd)),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
-            make_removable_non_symlink(path);
-            match std::fs::read_dir(path) {
-                Ok(rd) => Ok(Some(rd)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(e) => Err(e),
-            }
-        }
-        Err(err) => Err(err),
-    }
-}
-
-/// Iteratively removes `root` without following symlinks or Windows directory junctions/reparse
-/// points, clearing read-only or owner-locked attributes on real entries when needed.
-fn remove_tree_no_follow(root: &Path) -> std::io::Result<()> {
+/// Keeps `std::fs::remove_dir_all` as the sole deleter of directory contents so its handle-based
+/// traversal (TOCTOU symlink-swap protection, deep Unix paths, Windows read-only links) stays
+/// intact. Only when it fails with `PermissionDenied` does a no-follow repair pass unblock
+/// Windows `DENY(RD)` junctions (such as `INetCache\Content.IE5`) or owner-locked Unix dirs.
+fn remove_dir_all_with_repair(root: &Path) -> std::io::Result<()> {
     let meta = match std::fs::symlink_metadata(root) {
         Ok(meta) => meta,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(err) => return Err(err),
     };
     if is_reparse_or_symlink(&meta) {
-        return remove_link_entry(root, &meta);
+        return match remove_link_entry(root, &meta) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+                ignore_not_found(std::fs::remove_dir_all(root))
+            }
+            Err(err) => Err(err),
+        };
     }
     if !meta.is_dir() {
-        return remove_file_with_retry(root);
+        return ignore_not_found(std::fs::remove_file(root));
     }
 
-    let mut first_err: Option<std::io::Error> = None;
-    let mut stack: Vec<(PathBuf, bool)> = vec![(root.to_path_buf(), false)];
-    while let Some((dir, visited)) = stack.pop() {
-        if visited {
-            if let Err(err) = remove_dir_with_retry(&dir)
-                && first_err.is_none()
-            {
-                first_err = Some(err);
-            }
-            continue;
+    match std::fs::remove_dir_all(root) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            repair_unremovable_tree(root);
+            ignore_not_found(std::fs::remove_dir_all(root))
         }
+        Err(err) => Err(err),
+    }
+}
 
-        let Some(entries) = (match read_dir_with_retry(&dir) {
-            Ok(rd) => rd,
-            Err(err) => {
-                if first_err.is_none() {
-                    first_err = Some(err);
-                }
-                continue;
-            }
-        }) else {
+/// Repairs permission blockers under `root` without deleting any regular file or real directory:
+/// - Windows: unlinks reparse-point/junction entries via `RemoveDirectoryW`/`DeleteFileW` so
+///   `Everyone:(DENY)(RD)` junctions are cleared without requesting `FILE_LIST_DIRECTORY`.
+/// - Unix: adds `u+rwx` (`0700`) only to real directories (never files or symlinks) so
+///   `0400`/`0500`/`0600`/`0000` directories can be unlinked without mutating hard-linked files.
+fn repair_unremovable_tree(root: &Path) {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(meta) = std::fs::symlink_metadata(&dir) else {
             continue;
         };
-
-        stack.push((dir.clone(), true));
-        for entry_res in entries {
-            let entry = match entry_res {
-                Ok(e) => e,
-                Err(err) => {
-                    if first_err.is_none() {
-                        first_err = Some(err);
-                    }
-                    continue;
-                }
-            };
-            let child = entry.path();
-            if let Ok(ft) = entry.file_type()
-                && let Some(link_res) = try_remove_link_by_file_type(&child, ft)
-            {
-                if let Err(err) = link_res
-                    && first_err.is_none()
-                {
-                    first_err = Some(err);
-                }
-                continue;
-            }
-            let child_meta = match std::fs::symlink_metadata(&child) {
-                Ok(m) => m,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(err) => {
-                    if first_err.is_none() {
-                        first_err = Some(err);
-                    }
-                    continue;
-                }
-            };
-            if is_reparse_or_symlink(&child_meta) {
-                if let Err(err) = remove_link_entry(&child, &child_meta)
-                    && first_err.is_none()
-                {
-                    first_err = Some(err);
-                }
-            } else if child_meta.is_dir() {
-                stack.push((child, false));
-            } else if let Err(err) = remove_file_with_retry(&child)
-                && first_err.is_none()
-            {
-                first_err = Some(err);
+        if is_reparse_or_symlink(&meta) || !meta.is_dir() {
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = meta.permissions().mode();
+            if (mode & 0o700) != 0o700 {
+                let _ =
+                    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode | 0o700));
             }
         }
-    }
-
-    match first_err {
-        Some(err) => Err(err),
-        None => Ok(()),
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let child = entry.path();
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::FileTypeExt;
+                if let Ok(ft) = entry.file_type() {
+                    if ft.is_symlink_dir() {
+                        let _ = std::fs::remove_dir(&child);
+                        continue;
+                    }
+                    if ft.is_symlink_file() {
+                        let _ = std::fs::remove_file(&child);
+                        continue;
+                    }
+                }
+            }
+            let Ok(child_meta) = std::fs::symlink_metadata(&child) else {
+                continue;
+            };
+            if is_reparse_or_symlink(&child_meta) {
+                #[cfg(windows)]
+                let _ = remove_link_entry(&child, &child_meta);
+                continue;
+            }
+            if child_meta.is_dir() {
+                stack.push(child);
+            }
+        }
     }
 }
 
@@ -5398,12 +5302,14 @@ sleep 60
         #[cfg(windows)]
         {
             // Reproduce Windows WinINet/Electron `INetCache\Content.IE5`: a Hidden+System
-            // directory junction with `Everyone:(DENY)(RD)`, plus an external junction whose
-            // target must never be deleted.
+            // directory junction with `Everyone:(DENY)(RD)`, a read-only junction (`+R /L`), and
+            // external junctions whose targets must never be deleted.
             let content_ie5 = nested.join("Content.IE5");
+            let ro_junction = job_dir.join("ro-junction");
             let outside_link = job_dir.join("outside-junction");
             for (link, target) in [
                 (&content_ie5, &ie_target),
+                (&ro_junction, &outside_dir),
                 (&outside_link, &outside_dir),
                 (&root_link, &outside_dir),
             ] {
@@ -5419,10 +5325,15 @@ sleep 60
                 );
             }
             let output = std::process::Command::new("attrib")
-                .args(["+H", "+S"])
+                .args(["+H", "+S", "/L"])
                 .arg(&content_ie5)
                 .output()?;
-            assert!(output.status.success(), "attrib +H +S failed");
+            assert!(output.status.success(), "attrib +H +S /L failed");
+            let output = std::process::Command::new("attrib")
+                .args(["+R", "+H", "+S", "/L"])
+                .arg(&ro_junction)
+                .output()?;
+            assert!(output.status.success(), "attrib +R +H +S /L failed");
             let output = std::process::Command::new("icacls")
                 .arg(&content_ie5)
                 .args(["/deny", "*S-1-1-0:(RD)", "/Q"])
@@ -5431,15 +5342,29 @@ sleep 60
         }
 
         #[cfg(unix)]
-        {
+        let outside_hardlink = {
             use std::os::unix::fs::PermissionsExt;
-            let locked_dir = job_dir.join("locked-dir");
-            std::fs::create_dir_all(&locked_dir)?;
-            std::fs::write(locked_dir.join("inside.txt"), "hello")?;
-            std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(0o500))?;
+            let hardlink_src = outside_dir.join("store-file.txt");
+            std::fs::write(&hardlink_src, "shared store")?;
+            std::fs::set_permissions(&hardlink_src, std::fs::Permissions::from_mode(0o444))?;
+            for (name, mode) in [
+                ("locked-0000", 0o000),
+                ("locked-0400", 0o400),
+                ("locked-0500", 0o500),
+                ("locked-0600", 0o600),
+            ] {
+                let locked_dir = job_dir.join(name);
+                std::fs::create_dir_all(&locked_dir)?;
+                std::fs::write(locked_dir.join("inside.txt"), "hello")?;
+                if mode == 0o500 {
+                    std::fs::hard_link(&hardlink_src, locked_dir.join("linked.txt"))?;
+                }
+                std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(mode))?;
+            }
             std::os::unix::fs::symlink(&outside_dir, job_dir.join("outside-symlink"))?;
             std::os::unix::fs::symlink(&outside_dir, &root_link)?;
-        }
+            hardlink_src
+        };
 
         cleanup_job_dir(&job_dir).await?;
         assert!(!job_dir.exists(), "job_dir was not removed");
@@ -5453,6 +5378,15 @@ sleep 60
             "do not delete",
             "cleanup followed link and modified or deleted outside target"
         );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&outside_hardlink)?.permissions().mode() & 0o777,
+                0o444,
+                "cleanup must not chmod hard-linked files outside job_dir"
+            );
+        }
         Ok(())
     }
 }
