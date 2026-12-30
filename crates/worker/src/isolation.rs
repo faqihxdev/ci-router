@@ -103,6 +103,10 @@ pub(crate) struct PartitionedCachePaths {
     pub(crate) cargo_home: PathBuf,
     pub(crate) corepack_home: PathBuf,
     pub(crate) pnpm_store: PathBuf,
+    pub(crate) npm_cache: PathBuf,
+    pub(crate) electron_cache: PathBuf,
+    pub(crate) electron_builder_cache: PathBuf,
+    pub(crate) pip_cache: PathBuf,
     pub(crate) xdg_cache: PathBuf,
     pub(crate) playwright_browsers: PathBuf,
 }
@@ -166,6 +170,10 @@ pub(crate) fn partitioned_cache_paths(
         cargo_home: repo_root.join("cargo"),
         corepack_home: repo_root.join("corepack"),
         pnpm_store: repo_root.join("pnpm-store"),
+        npm_cache: repo_root.join("npm-cache"),
+        electron_cache: repo_root.join("electron"),
+        electron_builder_cache: repo_root.join("electron-builder"),
+        pip_cache: repo_root.join("pip"),
         xdg_cache: repo_root.join("xdg-cache"),
         playwright_browsers,
     }
@@ -182,6 +190,10 @@ pub fn build_isolated_env(
         cargo_home: cache_root.join("cargo"),
         corepack_home: cache_root.join("corepack"),
         pnpm_store: cache_root.join("pnpm-store"),
+        npm_cache: cache_root.join("npm-cache"),
+        electron_cache: cache_root.join("electron"),
+        electron_builder_cache: cache_root.join("electron-builder"),
+        pip_cache: cache_root.join("pip"),
         xdg_cache: cache_root.join("xdg-cache"),
         playwright_browsers: cache_root.join("ms-playwright"),
     };
@@ -241,7 +253,7 @@ fn build_isolated_env_with_caches(
         env_pairs.push(("RUSTUP_HOME".to_owned(), path_to_string(&derived)));
     }
 
-    let overrides: [(&str, String); 19] = [
+    let overrides = [
         ("HOME", path_to_string(&home_dir)),
         ("USERPROFILE", path_to_string(&home_dir)),
         ("LOCALAPPDATA", path_to_string(&appdata_local)),
@@ -259,6 +271,17 @@ fn build_isolated_env_with_caches(
         ("PNPM_CONFIG_STORE_DIR", path_to_string(&caches.pnpm_store)),
         ("COREPACK_HOME", path_to_string(&caches.corepack_home)),
         ("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0".to_owned()),
+        ("npm_config_cache", path_to_string(&caches.npm_cache)),
+        (
+            "electron_config_cache",
+            path_to_string(&caches.electron_cache),
+        ),
+        ("ELECTRON_CACHE", path_to_string(&caches.electron_cache)),
+        (
+            "ELECTRON_BUILDER_CACHE",
+            path_to_string(&caches.electron_builder_cache),
+        ),
+        ("PIP_CACHE_DIR", path_to_string(&caches.pip_cache)),
         (
             "PLAYWRIGHT_BROWSERS_PATH",
             path_to_string(&caches.playwright_browsers),
@@ -596,6 +619,10 @@ where
         &repo_dir,
         &caches.pnpm_store,
         &caches.corepack_home,
+        &caches.npm_cache,
+        &caches.electron_cache,
+        &caches.electron_builder_cache,
+        &caches.pip_cache,
         &caches.xdg_cache,
         &caches.playwright_browsers,
         &caches.cargo_home,
@@ -3098,6 +3125,31 @@ pub(crate) mod tests {
             Some(cache_root.join("pnpm-store").to_string_lossy().as_ref())
         );
         assert_eq!(
+            map.get("npm_config_cache").map(String::as_str),
+            Some(cache_root.join("npm-cache").to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            map.get("electron_config_cache").map(String::as_str),
+            Some(cache_root.join("electron").to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            map.get("ELECTRON_CACHE").map(String::as_str),
+            Some(cache_root.join("electron").to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            map.get("ELECTRON_BUILDER_CACHE").map(String::as_str),
+            Some(
+                cache_root
+                    .join("electron-builder")
+                    .to_string_lossy()
+                    .as_ref()
+            )
+        );
+        assert_eq!(
+            map.get("PIP_CACHE_DIR").map(String::as_str),
+            Some(cache_root.join("pip").to_string_lossy().as_ref())
+        );
+        assert_eq!(
             map.get("PLAYWRIGHT_BROWSERS_PATH").map(String::as_str),
             Some(cache_root.join("ms-playwright").to_string_lossy().as_ref())
         );
@@ -4576,50 +4628,30 @@ sleep 60
         }
 
         // Check run uses check/<slug>/ for writable caches and shared root ms-playwright.
-        assert_eq!(
-            check_a.get("CARGO_HOME").map(String::as_str),
-            Some(
-                cache_root
-                    .join("check")
-                    .join(&slug_a)
-                    .join("cargo")
-                    .to_string_lossy()
-                    .as_ref()
-            )
-        );
-        assert_eq!(
-            check_a.get("COREPACK_HOME").map(String::as_str),
-            Some(
-                cache_root
-                    .join("check")
-                    .join(&slug_a)
-                    .join("corepack")
-                    .to_string_lossy()
-                    .as_ref()
-            )
-        );
-        assert_eq!(
-            check_a.get("PNPM_CONFIG_STORE_DIR").map(String::as_str),
-            Some(
-                cache_root
-                    .join("check")
-                    .join(&slug_a)
-                    .join("pnpm-store")
-                    .to_string_lossy()
-                    .as_ref()
-            )
-        );
-        assert_eq!(
-            check_a.get("XDG_CACHE_HOME").map(String::as_str),
-            Some(
-                cache_root
-                    .join("check")
-                    .join(&slug_a)
-                    .join("xdg-cache")
-                    .to_string_lossy()
-                    .as_ref()
-            )
-        );
+        for (var, sub) in [
+            ("CARGO_HOME", "cargo"),
+            ("COREPACK_HOME", "corepack"),
+            ("PNPM_CONFIG_STORE_DIR", "pnpm-store"),
+            ("npm_config_cache", "npm-cache"),
+            ("electron_config_cache", "electron"),
+            ("ELECTRON_CACHE", "electron"),
+            ("ELECTRON_BUILDER_CACHE", "electron-builder"),
+            ("PIP_CACHE_DIR", "pip"),
+            ("XDG_CACHE_HOME", "xdg-cache"),
+        ] {
+            assert_eq!(
+                check_a.get(var).map(String::as_str),
+                Some(
+                    cache_root
+                        .join("check")
+                        .join(&slug_a)
+                        .join(sub)
+                        .to_string_lossy()
+                        .as_ref()
+                ),
+                "check cache var {var} mismatch"
+            );
+        }
         assert_eq!(
             check_a.get("PLAYWRIGHT_BROWSERS_PATH").map(String::as_str),
             Some(cache_root.join("ms-playwright").to_string_lossy().as_ref())
@@ -4630,6 +4662,11 @@ sleep 60
             ("CARGO_HOME", "cargo"),
             ("COREPACK_HOME", "corepack"),
             ("PNPM_CONFIG_STORE_DIR", "pnpm-store"),
+            ("npm_config_cache", "npm-cache"),
+            ("electron_config_cache", "electron"),
+            ("ELECTRON_CACHE", "electron"),
+            ("ELECTRON_BUILDER_CACHE", "electron-builder"),
+            ("PIP_CACHE_DIR", "pip"),
             ("XDG_CACHE_HOME", "xdg-cache"),
             ("PLAYWRIGHT_BROWSERS_PATH", "ms-playwright"),
         ] {
@@ -4653,6 +4690,11 @@ sleep 60
             "CARGO_HOME",
             "COREPACK_HOME",
             "PNPM_CONFIG_STORE_DIR",
+            "npm_config_cache",
+            "electron_config_cache",
+            "ELECTRON_CACHE",
+            "ELECTRON_BUILDER_CACHE",
+            "PIP_CACHE_DIR",
             "XDG_CACHE_HOME",
         ] {
             assert_ne!(check_a.get(var), check_b.get(var));
