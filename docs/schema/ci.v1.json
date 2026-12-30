@@ -1,0 +1,439 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CiConfig",
+  "description": "Repository CI manifest committed as `.ci.json` at the repository root.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "artifacts": {
+      "$ref": "#/$defs/ArtifactConfig",
+      "default": {
+        "paths": [],
+        "when": "failure"
+      }
+    },
+    "concurrency": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConcurrencyPolicy"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deploy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DeployConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "events": {
+      "$ref": "#/$defs/EventsConfig",
+      "default": {
+        "pull_request": null,
+        "push": null,
+        "schedule": null
+      }
+    },
+    "fallback": {
+      "$ref": "#/$defs/FallbackConfig",
+      "default": {
+        "afterMinutes": 5,
+        "mode": "queue",
+        "workflow": null
+      }
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "os": {
+      "$ref": "#/$defs/OsRequirement",
+      "default": "any"
+    },
+    "pathsIgnore": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "shell": {
+      "$ref": "#/$defs/ShellKind",
+      "default": "bash"
+    },
+    "steps": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "testedTreeSkip": {
+      "type": "boolean",
+      "default": false
+    },
+    "tier": {
+      "$ref": "#/$defs/JobTier",
+      "default": "light"
+    },
+    "timeoutMinutes": {
+      "type": "integer",
+      "format": "uint32",
+      "default": 15,
+      "minimum": 0
+    },
+    "tools": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "ArtifactConfig": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "when": {
+          "$ref": "#/$defs/ArtifactWhen",
+          "default": "failure"
+        }
+      }
+    },
+    "ArtifactWhen": {
+      "type": "string",
+      "enum": [
+        "failure",
+        "always",
+        "never"
+      ]
+    },
+    "ConcurrencyPolicy": {
+      "type": "string",
+      "enum": [
+        "cancel-in-progress",
+        "queue-latest"
+      ]
+    },
+    "DeployConfig": {
+      "description": "Deploy phase with encrypted repository secrets. It runs only for pushes to an allowed branch\nor tag, or an explicit admin trigger. Pull requests and schedules never deploy.",
+      "type": "object",
+      "properties": {
+        "afterCheck": {
+          "description": "Deploy only after the check run for the same commit succeeds.",
+          "type": "boolean",
+          "default": true
+        },
+        "artifacts": {
+          "$ref": "#/$defs/ArtifactConfig",
+          "default": {
+            "paths": [],
+            "when": "failure"
+          }
+        },
+        "branches": {
+          "description": "Exact branch names, plus tag patterns ending in `*` such as `v*`. A pattern matches tags\nonly, never branches. Any ref other than the default branch must also be allowed by the\ndefault branch's `.ci.json`, may use only the secrets listed there, and cannot turn off its\n`afterCheck`. An empty list leaves only admin-triggered deploys.",
+          "type": "array",
+          "default": [
+            "main"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "env": {
+          "description": "Non-secret variables for deploy steps. The top-level `env` is not inherited.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "os": {
+          "$ref": "#/$defs/OsRequirement",
+          "default": "any"
+        },
+        "secrets": {
+          "description": "Names of broker-stored secrets exposed to deploy steps as environment variables.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "shell": {
+          "$ref": "#/$defs/ShellKind",
+          "default": "bash"
+        },
+        "steps": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "tier": {
+          "$ref": "#/$defs/JobTier",
+          "default": "light"
+        },
+        "timeoutMinutes": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 15,
+          "minimum": 0
+        },
+        "tools": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "EventsConfig": {
+      "type": "object",
+      "properties": {
+        "pull_request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequestEventConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushEventConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScheduleEventConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "FallbackConfig": {
+      "type": "object",
+      "properties": {
+        "afterMinutes": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 5,
+          "minimum": 0
+        },
+        "mode": {
+          "$ref": "#/$defs/FallbackMode",
+          "default": "queue"
+        },
+        "workflow": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "FallbackMode": {
+      "type": "string",
+      "enum": [
+        "queue",
+        "github"
+      ]
+    },
+    "JobTier": {
+      "type": "string",
+      "enum": [
+        "light",
+        "heavy"
+      ]
+    },
+    "OsRequirement": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TargetOs"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TargetOs"
+          }
+        }
+      ]
+    },
+    "PullRequestEventConfig": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "skipDraft": {
+          "type": "boolean",
+          "default": false
+        },
+        "steps": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "tier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobTier"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "PushEventConfig": {
+      "type": "object",
+      "properties": {
+        "branches": {
+          "type": "array",
+          "default": [
+            "main"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "steps": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "tier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobTier"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "ScheduleEventConfig": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "default": "main"
+        },
+        "cron": {
+          "type": "string"
+        },
+        "steps": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "tier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobTier"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "cron"
+      ]
+    },
+    "ShellKind": {
+      "type": "string",
+      "enum": [
+        "bash",
+        "pwsh"
+      ]
+    },
+    "TargetOs": {
+      "type": "string",
+      "enum": [
+        "any",
+        "linux",
+        "macos",
+        "windows"
+      ]
+    }
+  }
+}

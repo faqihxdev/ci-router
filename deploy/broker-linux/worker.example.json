@@ -1,0 +1,21 @@
+{
+  "id": "vps-1",
+  "displayName": "Linux VPS",
+  "brokerWsUrl": "wss://ci.example.com/ws/worker",
+  "workRoot": "/opt/ci-router-worker/work",
+  "cacheRoot": "/opt/ci-router-worker/cache",
+  "allowedTiers": ["light"],
+  "maxSlots": 2,
+  "maxHeavySlots": 0,
+  "extraTools": [],
+  "guards": {
+    "minDiskFreeGb": 5.0,
+    "minRamFreeMb": 768,
+    "maxCpuPct": 85.0,
+    "minBatteryPct": 0,
+    "requireNormalThermal": false,
+    "requireGreenMemoryPressure": false,
+    "checkFullscreen": false,
+    "blockedProcesses": []
+  }
+}

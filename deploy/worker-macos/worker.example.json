@@ -1,0 +1,22 @@
+{
+  "id": "mac-1",
+  "displayName": "macOS Worker",
+  "brokerWsUrl": "wss://ci.example.com/ws/worker",
+  "token": "<raw-mac-1-worker-bearer-token>",
+  "workRoot": "/Users/Shared/ci-router/work",
+  "cacheRoot": "/Users/Shared/ci-router/cache",
+  "allowedTiers": ["light", "heavy"],
+  "maxSlots": 3,
+  "maxHeavySlots": 2,
+  "extraTools": [],
+  "guards": {
+    "minDiskFreeGb": 10.0,
+    "minRamFreeMb": 1536,
+    "maxCpuPct": 85.0,
+    "minBatteryPct": 30,
+    "requireNormalThermal": true,
+    "requireGreenMemoryPressure": true,
+    "checkFullscreen": false,
+    "blockedProcesses": []
+  }
+}

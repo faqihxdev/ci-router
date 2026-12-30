@@ -1,0 +1,59 @@
+[Unit]
+Description=ci-router Light Worker (Linux VPS)
+After=network-online.target ci-router-broker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ci-router-worker
+Group=ci-router-worker
+WorkingDirectory=/opt/ci-router-worker
+ExecStart=/opt/ci-router/current/ci-router worker --config /opt/ci-router-worker/worker.json
+Restart=always
+RestartSec=10
+Environment=RUST_LOG=info
+Environment=PATH=/opt/ci-router-worker/toolchain/node24/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=COREPACK_HOME=/opt/ci-router-worker/cache/corepack
+Environment=COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# Root-owned 0600 file containing CI_ROUTER_WORKER_TOKEN=... so worker.json holds no secret on disk
+EnvironmentFile=/etc/ci-router-worker/token.env
+
+# Strict resource cap so light CI jobs never starve live sites on the Linux VPS
+MemoryHigh=1536M
+MemoryMax=2048M
+CPUQuota=150%
+TasksMax=512
+Nice=15
+IOWeight=50
+
+NoNewPrivileges=true
+UMask=0077
+PrivateTmp=true
+PrivateDevices=true
+PrivateIPC=true
+RemoveIPC=true
+ProtectSystem=strict
+ProtectHome=true
+# Hide other users' PIDs while keeping /proc/meminfo and /proc/stat readable for vitals guards
+ProtectProc=invisible
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# Block cloud metadata / link-local ranges while keeping localhost allowed for 127.0.0.53 DNS
+# and repository CI tests binding 127.0.0.1:0.
+IPAddressDeny=link-local
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Worker calls prctl(PR_SET_DUMPABLE, 0) at startup so same-UID CI steps cannot read
+# /proc/<daemon>/environ or ptrace-attach to the daemon.
+ReadWritePaths=/opt/ci-router-worker/work /opt/ci-router-worker/cache
+ReadOnlyPaths=/opt/ci-router-worker/worker.json -/opt/ci-router-worker/toolchain /opt/ci-router/current
+
+[Install]
+WantedBy=multi-user.target

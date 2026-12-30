@@ -1,0 +1,1105 @@
+use super::*;
+use crate::cf_access::CloudflareAccessVerifier;
+use crate::config::CloudflareAccessConfig;
+use crate::github::{HttpGitHubClient, extract_failure_excerpt};
+use crate::store::{LOG_TRUNCATION_NOTICE, MIN_LOG_LINE_COST};
+use axum::body::Bytes;
+use ci_router_protocol::routing::{ActiveRunSummary, PriorityOrder};
+use ci_router_protocol::wire::GitHubActionsQuota;
+use serde_json::{Value, json};
+use std::convert::Infallible;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+const REPO: &str = "owner/app";
+const MIB: usize = 1024 * 1024;
+
+fn enqueue_request(plan: ci_router_protocol::config::ResolvedPlan) -> EnqueueRequest {
+    EnqueueRequest {
+        repo_full_name: REPO.to_owned(),
+        installation_id: Some(7),
+        event_kind: TriggerKind::PullRequest,
+        ref_name: "feat/x".to_owned(),
+        pr_number: Some(1),
+        is_draft: false,
+        trusted_for_tested_tree: false,
+        default_branch: Some("main".to_owned()),
+        commit_sha: "sha-1".to_owned(),
+        tree_sha: None,
+        base_sha: None,
+        clone_url: format!("https://github.com/{REPO}.git"),
+        plan,
+        target_override: None,
+    }
+}
+
+async fn connect(
+    state: &BrokerState,
+    worker_id: &str,
+    active_runs: Vec<ActiveRunSummary>,
+) -> (mpsc::UnboundedReceiver<BrokerToWorker>, Uuid) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let conn = state.handle_worker_connect(worker_id.to_owned(), tx).await;
+    let hello = WorkerToBroker::Hello {
+        capabilities: sample_capabilities(worker_id, 2),
+        guard_state: WorkerGuardState::Ready,
+        active_runs,
+    };
+    state.handle_worker_message(worker_id, conn, hello).await;
+    (rx, conn)
+}
+
+async fn serve_app(app: axum::Router) -> TestResult<(String, tokio::task::JoinHandle<()>)> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    Ok((base, server))
+}
+
+async fn error_text(resp: axum::response::Response) -> TestResult<String> {
+    let body: Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+    Ok(body["error"].as_str().unwrap_or_default().to_owned())
+}
+
+fn upload(token: &str, run_id: Uuid, name: &str, body: Body) -> TestResult<Request<Body>> {
+    Ok(Request::builder()
+        .method(Method::POST)
+        .uri(format!("/worker/runs/{run_id}/artifacts/{name}"))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(body)?)
+}
+
+#[tokio::test]
+async fn artifact_upload_is_authorized_before_its_body_is_read() -> TestResult {
+    let tmp = TempDir::new()?;
+    let state = test_state_with_github(&tmp, None, Arc::new(NoopGitHubClient))?;
+    let app = build_router(Arc::clone(&state));
+    let (_rx, conn) = connect(&state, "vps-1", Vec::new()).await;
+    let run = state
+        .enqueue_run(enqueue_request(sample_plan(false)?))
+        .await?;
+    assert_eq!(run.assigned_worker.as_deref(), Some("vps-1"));
+
+    let polled = Arc::new(AtomicBool::new(false));
+    let tracked_body = || {
+        let polled = Arc::clone(&polled);
+        Body::from_stream(futures_util::stream::once(async move {
+            polled.store(true, Ordering::SeqCst);
+            Ok::<_, Infallible>(Bytes::from_static(b"payload"))
+        }))
+    };
+    for artifact in 0..16 {
+        let meta = ArtifactMeta {
+            name: format!("a{artifact}.zip"),
+            size_bytes: 1,
+            sha256: String::new(),
+        };
+        state
+            .store
+            .insert_artifact(run.id, &meta, "unused", Utc::now())?;
+    }
+    for (token, run_id, name, expected) in [
+        ("wrong", run.id, "a.zip", StatusCode::UNAUTHORIZED),
+        ("tok-mac-1", run.id, "a.zip", StatusCode::FORBIDDEN),
+        ("tok-vps-1", Uuid::new_v4(), "a.zip", StatusCode::NOT_FOUND),
+        ("tok-vps-1", run.id, "a%2Fb.zip", StatusCode::BAD_REQUEST),
+        (
+            "tok-vps-1",
+            run.id,
+            "a16.zip",
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+    ] {
+        let request = upload(token, run_id, name, tracked_body())?;
+        let resp = app.clone().oneshot(request).await?;
+        assert_eq!(resp.status(), expected, "{name} as {token}");
+    }
+    let mut declared = upload("tok-vps-1", run.id, "a0.zip", tracked_body())?;
+    declared
+        .headers_mut()
+        .insert(header::CONTENT_LENGTH, "134217728".parse()?);
+    let resp = app.clone().oneshot(declared).await?;
+    assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(!polled.load(Ordering::SeqCst), "a rejected body was read");
+
+    // Replacing one of the 16 names is still allowed.
+    let request = upload("tok-vps-1", run.id, "a0.zip", tracked_body())?;
+    let resp = app.clone().oneshot(request).await?;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let meta: ArtifactMeta = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+    assert_eq!((meta.size_bytes, meta.sha256), (7, sha256_hex("payload")));
+
+    let finished = WorkerToBroker::JobFinished {
+        run_id: run.id,
+        conclusion: RunConclusion::Success,
+        summary: "ok".to_owned(),
+        duration_ms: 1,
+        artifacts: Vec::new(),
+    };
+    state.handle_worker_message("vps-1", conn, finished).await;
+    polled.store(false, Ordering::SeqCst);
+    let request = upload("tok-vps-1", run.id, "a0.zip", tracked_body())?;
+    let resp = app.oneshot(request).await?;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert!(!polled.load(Ordering::SeqCst));
+    Ok(())
+}
+
+#[tokio::test]
+async fn artifact_bytes_are_capped_per_run_even_without_content_length() -> TestResult {
+    let tmp = TempDir::new()?;
+    let state = test_state_with_github(&tmp, None, Arc::new(NoopGitHubClient))?;
+    let app = build_router(Arc::clone(&state));
+    let (_rx, _) = connect(&state, "vps-1", Vec::new()).await;
+    let run = state
+        .enqueue_run(enqueue_request(sample_plan(false)?))
+        .await?;
+    let big = ArtifactMeta {
+        name: "big.zip".to_owned(),
+        size_bytes: 128 * MIB as u64 - 10,
+        sha256: String::new(),
+    };
+    state
+        .store
+        .insert_artifact(run.id, &big, "unused", Utc::now())?;
+
+    let chunked = |chunks: &'static [&'static [u8]]| {
+        Body::from_stream(futures_util::stream::iter(
+            chunks
+                .iter()
+                .map(|chunk| Ok::<_, Infallible>(Bytes::from_static(chunk))),
+        ))
+    };
+    let request = upload(
+        "tok-vps-1",
+        run.id,
+        "b.zip",
+        chunked(&[b"123456", b"78901"]),
+    )?;
+    let resp = app.clone().oneshot(request).await?;
+    assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let uploads = tmp.path().join("artifacts").join(".uploads");
+    assert_eq!(std::fs::read_dir(&uploads)?.count(), 0);
+    assert!(state.store.get_artifact(run.id, "b.zip")?.is_none());
+
+    // While one upload is streaming, a second one for the run is refused.
+    let (chunk_tx, chunk_rx) = mpsc::unbounded_channel::<Result<Bytes, Infallible>>();
+    let slow_body = Body::from_stream(tokio_stream::wrappers::UnboundedReceiverStream::new(
+        chunk_rx,
+    ));
+    let first = tokio::spawn(
+        app.clone()
+            .oneshot(upload("tok-vps-1", run.id, "b.zip", slow_body)?),
+    );
+    while std::fs::read_dir(&uploads)?.count() == 0 {
+        tokio::task::yield_now().await;
+    }
+    let request = upload("tok-vps-1", run.id, "c.zip", Body::from("x"))?;
+    let resp = app.clone().oneshot(request).await?;
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    chunk_tx.send(Ok(Bytes::from_static(b"1234567890")))?;
+    drop(chunk_tx);
+    assert_eq!(first.await??.status(), StatusCode::CREATED);
+
+    let request = upload("tok-vps-1", run.id, "c.zip", Body::from("x"))?;
+    let resp = app.oneshot(request).await?;
+    assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    Ok(())
+}
+
+#[tokio::test]
+async fn github_requests_stay_on_their_path_and_dispatch_uses_a_scoped_token() -> TestResult {
+    let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    let api = axum::Router::new().fallback(move |uri: axum::http::Uri, body: String| async move {
+        let body = serde_json::from_str(&body).unwrap_or(Value::Null);
+        sink.lock().await.push((uri.to_string(), body));
+        axum::Json(json!({
+            "token": "ghs_test",
+            "sha": "head-sha",
+            "commit": { "tree": { "sha": "tree-sha" } },
+            "private": true
+        }))
+    });
+    let (api_base_url, server) = serve_app(api).await?;
+    let client = HttpGitHubClient::new(&GitHubAppConfig {
+        app_id: 1,
+        private_key_pem: test_rsa_pem(),
+        private_key_pem_path: None,
+        webhook_secret: "unused".to_owned(),
+        api_base_url,
+    })?;
+
+    client
+        .fetch_branch_head(7, REPO, "heads/feat/a?b#c")
+        .await?;
+    client.fetch_ci_config(7, REPO, "release/1.x&x=1").await?;
+    client
+        .trigger_workflow_dispatch(7, REPO, "ci.yml", "feat/x")
+        .await?;
+    client.mint_clone_token(7, REPO).await?;
+    assert!(client.fetch_repo_private(7, REPO).await?);
+    let requests = std::mem::take(&mut *seen.lock().await);
+    let paths: Vec<&str> = requests
+        .iter()
+        .map(|(uri, _)| uri.as_str())
+        .filter(|uri| !uri.ends_with("/access_tokens"))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "/repos/owner/app/commits/heads%2Ffeat%2Fa%3Fb%23c",
+            "/repos/owner/app/contents/.ci.json?ref=release%2F1.x%26x%3D1",
+            "/repos/owner/app/actions/workflows/ci.yml/dispatches",
+            "/repos/owner/app",
+        ]
+    );
+    let scopes: Vec<&Value> = requests
+        .iter()
+        .filter(|(uri, _)| uri.ends_with("/access_tokens"))
+        .map(|(_, body)| body)
+        .collect();
+    assert_eq!(
+        scopes,
+        [
+            &json!({}),
+            &json!({}),
+            &json!({ "repositories": ["app"], "permissions": { "actions": "write" } }),
+            &json!({ "repositories": ["app"], "permissions": { "contents": "read" } }),
+            &json!({}),
+        ]
+    );
+
+    for bad_ref in ["", "..", "a/../../b", "a//b", "./a", "a b", "a\nb", "a\\b"] {
+        assert!(client.fetch_branch_head(7, REPO, bad_ref).await.is_err());
+        assert!(client.fetch_ci_config(7, REPO, bad_ref).await.is_err());
+    }
+    for bad_workflow in ["../../../x.yml", "a/b.yml", "ci.yml?x=1", "ci"] {
+        let result = client
+            .trigger_workflow_dispatch(7, REPO, bad_workflow, "main")
+            .await;
+        assert!(result.is_err(), "accepted {bad_workflow}");
+    }
+    assert!(seen.lock().await.is_empty(), "invalid input was sent");
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn api_errors_with_multibyte_text_are_truncated_safely() -> TestResult {
+    let api = axum::Router::new()
+        .fallback(|| async { (StatusCode::BAD_GATEWAY, format!("{}€", "x".repeat(239))) });
+    let (api_base_url, server) = serve_app(api).await?;
+    let client = HttpGitHubClient::new(&GitHubAppConfig {
+        app_id: 1,
+        private_key_pem: test_rsa_pem(),
+        private_key_pem_path: None,
+        webhook_secret: "unused".to_owned(),
+        api_base_url,
+    })?;
+    let Err(GitHubError::ApiStatus { message, .. }) = client.mint_clone_token(7, REPO).await else {
+        return Err("expected an API status error".into());
+    };
+    assert_eq!(message, format!("{}...", "x".repeat(239)));
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn multibyte_shas_and_huge_log_lines_do_not_panic_or_stall() -> TestResult {
+    let tmp = TempDir::new()?;
+    let state = test_state_with_github(&tmp, None, Arc::new(NoopGitHubClient))?;
+    let mut request = enqueue_request(sample_plan(true)?);
+    request.commit_sha = "€€€€€€".to_owned();
+    request.event_kind = TriggerKind::Push;
+    request.ref_name = "main".to_owned();
+    request.tree_sha = Some("ééééééé€".to_owned());
+    let first = state.enqueue_run(request.clone()).await?;
+    state.store.record_tested_tree(
+        REPO,
+        "ééééééé€",
+        &request.plan.plan_hash,
+        first.id,
+        Utc::now(),
+    )?;
+    let skipped = state.enqueue_run(request).await?;
+    assert_eq!(skipped.conclusion, Some(RunConclusion::Success));
+    assert!(
+        !build_check_run_update(&first, &[], "https://ci", None)
+            .summary
+            .is_empty()
+    );
+
+    let zero_summaries = format!("{}0 failed", "FAIL x ".repeat(100_000));
+    let marker_past_cap = format!("{}Error: hidden", "y".repeat(5_000));
+    let real = "error[E0308]: mismatched types".to_owned();
+    let lines = vec![zero_summaries; 20];
+    let started = std::time::Instant::now();
+    let excerpt = extract_failure_excerpt(&lines).ok_or("expected an excerpt")?;
+    assert!(excerpt.len() < 9_000);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let excerpt = extract_failure_excerpt(&[marker_past_cap, "ok".to_owned(), real.clone()])
+        .ok_or("expected an excerpt")?;
+    assert!(excerpt.contains(&real) && !excerpt.contains("hidden"));
+    Ok(())
+}
+
+fn signed_push(delivery: Option<&str>, payload: &Value) -> TestResult<Request<Body>> {
+    let body = payload.to_string();
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri("/webhooks/github")
+        .header("x-github-event", "push")
+        .header(
+            "x-hub-signature-256",
+            sign_webhook("whsec", body.as_bytes())?,
+        );
+    if let Some(delivery) = delivery {
+        request = request.header("x-github-delivery", delivery);
+    }
+    Ok(request.body(Body::from(body))?)
+}
+
+fn push_payload(branch: &str, sha: &str) -> Value {
+    json!({
+        "ref": format!("refs/heads/{branch}"),
+        "after": sha,
+        "installation": { "id": 7 },
+        "repository": {
+            "full_name": REPO,
+            "private": true,
+            "default_branch": "main",
+            "pushed_at": 1_700_000_000
+        }
+    })
+}
+
+#[tokio::test]
+async fn webhook_deliveries_are_processed_once_but_failed_ones_can_be_retried() -> TestResult {
+    let tmp = TempDir::new()?;
+    let gh = Arc::new(MockGitHubClient::new());
+    let github = Arc::clone(&gh) as Arc<dyn GitHubClient>;
+    let state = test_state_with_github(&tmp, Some("whsec"), github)?;
+    let app = build_router(Arc::clone(&state));
+    let payload = push_payload("main", "sha-1");
+
+    gh.set_config(REPO, "sha-1", "not json").await;
+    let resp = app
+        .clone()
+        .oneshot(signed_push(Some("delivery-1"), &payload)?)
+        .await?;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    let mut forged = signed_push(Some("delivery-1"), &payload)?;
+    forged
+        .headers_mut()
+        .insert("x-hub-signature-256", "sha256=00".parse()?);
+    let resp = app.clone().oneshot(forged).await?;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    gh.set_config(REPO, "sha-1", r#"{"steps":["true"]}"#).await;
+    for (delivery, expected_status, expected_reason) in [
+        (Some("delivery-1"), StatusCode::ACCEPTED, Value::Null),
+        (
+            Some("delivery-1"),
+            StatusCode::OK,
+            json!("duplicate webhook delivery"),
+        ),
+        (Some("delivery-2"), StatusCode::ACCEPTED, Value::Null),
+        (None, StatusCode::ACCEPTED, Value::Null),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(signed_push(delivery, &payload)?)
+            .await?;
+        assert_eq!(resp.status(), expected_status);
+        let body: Value = serde_json::from_slice(&read_body_bytes(resp).await?)?;
+        assert_eq!(body["reason"], expected_reason);
+    }
+
+    let now = Utc::now();
+    assert!(
+        state
+            .store
+            .try_record_webhook_delivery("old", now - Duration::days(8))?
+    );
+    state
+        .store
+        .prune_retention(tmp.path(), 14, 7, u64::MAX, now)?;
+    assert!(state.store.try_record_webhook_delivery("old", now)?);
+    assert!(!state.store.try_record_webhook_delivery("delivery-1", now)?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_the_default_branch_changes_the_schedule() -> TestResult {
+    let tmp = TempDir::new()?;
+    let gh = Arc::new(MockGitHubClient::new());
+    let github = Arc::clone(&gh) as Arc<dyn GitHubClient>;
+    let state = test_state_with_github(&tmp, Some("whsec"), github)?;
+    let app = build_router(Arc::clone(&state));
+    let config = |cron: &str, branch: &str| {
+        json!({
+            "steps": ["true"],
+            "events": {
+                "push": { "branches": ["main", "feat/x"] },
+                "schedule": { "cron": cron, "branch": branch }
+            }
+        })
+        .to_string()
+    };
+    gh.set_config(REPO, "sha-main", &config("0 3 * * *", "main"))
+        .await;
+    gh.set_config(REPO, "sha-hijack", &config("* * * * *", "feat/x"))
+        .await;
+    gh.set_config(REPO, "sha-remove", r#"{"steps":["true"]}"#)
+        .await;
+    for (branch, sha) in [
+        ("main", "sha-main"),
+        ("feat/x", "sha-hijack"),
+        ("feat/x", "sha-remove"),
+        ("feat/x", "sha-without-config"),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(signed_push(None, &push_payload(branch, sha))?)
+            .await?;
+        assert_eq!(resp.status(), StatusCode::ACCEPTED, "{sha}");
+        let schedules = state.store.list_repo_schedules()?;
+        assert_eq!(schedules.len(), 1, "{sha}");
+        assert_eq!(
+            (
+                schedules[0].branch.as_str(),
+                schedules[0].cron_expr.as_str()
+            ),
+            ("main", "0 3 * * *"),
+            "{sha}"
+        );
+    }
+    Ok(())
+}
+
+fn access_jwt(kid: &str, team_domain: &str) -> TestResult<String> {
+    let mut jwt_header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+    jwt_header.kid = Some(kid.to_owned());
+    let claims = json!({
+        "aud": ["aud"],
+        "iss": team_domain,
+        "exp": (Utc::now() + Duration::minutes(10)).timestamp()
+    });
+    let key = jsonwebtoken::EncodingKey::from_rsa_pem(test_rsa_pem().as_bytes())?;
+    Ok(jsonwebtoken::encode(&jwt_header, &claims, &key)?)
+}
+
+#[tokio::test]
+async fn cookie_authenticated_mutations_require_a_same_origin_dashboard_request() -> TestResult {
+    let tmp = TempDir::new()?;
+    let team_domain = "https://team.cloudflareaccess.com";
+    let cf = CloudflareAccessConfig {
+        team_domain: team_domain.to_owned(),
+        aud: "aud".to_owned(),
+    };
+    let mut cfg = BrokerConfig::default()
+        .with_db_path(tmp.path().join("broker.db"))
+        .with_artifacts_dir(tmp.path().join("artifacts"))
+        .with_public_url("https://ci.example.test")
+        .with_require_admin_auth(true)
+        .with_admin_plaintext_token("admin-tok")
+        .with_cloudflare_access(cf.clone());
+    cfg.normalize_and_validate()?;
+    let verifier =
+        CloudflareAccessVerifier::with_static_jwks(&cf, serde_json::from_value(test_jwks())?);
+    let store = Store::open(&cfg.db_path)?;
+    let state = BrokerState::new(cfg, store, Arc::new(NoopGitHubClient))?
+        .with_cf_access_verifier(Arc::new(verifier));
+    let app = build_router(Arc::new(state));
+    let jwt = access_jwt("cf-test-kid-1", team_domain)?;
+    let cookie = format!("CF_Authorization={jwt}");
+    let id = Uuid::new_v4();
+
+    // The handler reports that GitHub is not configured once authorization has passed.
+    let origin = ("origin", "https://ci.example.test");
+    let csrf = ("x-ci-router-csrf", "1");
+    let cookie_header = ("cookie", cookie.as_str());
+    let assertion = ("cf-access-jwt-assertion", jwt.as_str());
+    let ok = StatusCode::BAD_REQUEST;
+    let denied = StatusCode::FORBIDDEN;
+    for (headers, expected) in [
+        (vec![cookie_header], denied),
+        (vec![cookie_header, csrf], denied),
+        (vec![cookie_header, origin], denied),
+        (vec![cookie_header, origin, csrf], ok),
+        (
+            vec![
+                cookie_header,
+                origin,
+                ("content-type", "application/json; charset=utf-8"),
+            ],
+            ok,
+        ),
+        (
+            vec![cookie_header, origin, ("content-type", "text/plain")],
+            denied,
+        ),
+        (
+            vec![cookie_header, csrf, ("sec-fetch-site", "same-origin")],
+            ok,
+        ),
+        (
+            vec![cookie_header, csrf, ("sec-fetch-site", "same-site")],
+            denied,
+        ),
+        (
+            vec![cookie_header, csrf, ("origin", "https://evil.example")],
+            denied,
+        ),
+        (
+            vec![cookie_header, csrf, ("origin", "http://ci.example.test")],
+            denied,
+        ),
+        (
+            vec![
+                cookie_header,
+                csrf,
+                ("origin", "https://ci.example.test:444"),
+            ],
+            denied,
+        ),
+        (
+            vec![
+                cookie_header,
+                csrf,
+                ("origin", "null"),
+                ("sec-fetch-site", "same-origin"),
+            ],
+            denied,
+        ),
+        // Cloudflare adds the assertion header to browser requests as well.
+        (vec![cookie_header, assertion], denied),
+        (
+            vec![assertion, ("origin", "https://evil.example"), csrf],
+            denied,
+        ),
+        (vec![assertion], ok),
+        (vec![("authorization", "Bearer admin-tok")], ok),
+        (vec![], StatusCode::UNAUTHORIZED),
+    ] {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/runs/{id}/fallback"));
+        for (name, value) in &headers {
+            request = request.header(*name, *value);
+        }
+        let resp = app.clone().oneshot(request.body(Body::empty())?).await?;
+        let names: Vec<_> = headers.iter().map(|(name, _)| name).collect();
+        assert_eq!(resp.status(), expected, "{names:?}");
+    }
+
+    let trigger = json!({
+        "repoFullName": REPO, "refName": "main", "commitSha": "sha",
+        "cloneUrl": "https://github.com/owner/app.git", "config": { "steps": ["true"] }
+    });
+    for (method, uri, body) in [
+        (Method::POST, format!("/api/runs/{id}/cancel"), json!({})),
+        (Method::POST, format!("/api/runs/{id}/rerun"), json!({})),
+        (Method::POST, format!("/api/runs/{id}/fallback"), json!({})),
+        (
+            Method::POST,
+            "/api/workers/w/control".to_owned(),
+            json!({ "mode": "pause" }),
+        ),
+        (
+            Method::POST,
+            "/api/workers/w/force-cancel".to_owned(),
+            json!({}),
+        ),
+        (Method::POST, "/api/trigger".to_owned(), trigger),
+        (
+            Method::PUT,
+            "/api/secrets".to_owned(),
+            json!({ "scope": "*", "name": "A", "value": "b" }),
+        ),
+        (
+            Method::DELETE,
+            "/api/secrets".to_owned(),
+            json!({ "scope": "*", "name": "A" }),
+        ),
+        (
+            Method::POST,
+            "/api/client-error".to_owned(),
+            json!({ "message": "x" }),
+        ),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(&uri)
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, "https://evil.example")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))?;
+        let resp = app.clone().oneshot(request).await?;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{uri}");
+        assert_eq!(error_text(resp).await?, "cross-origin request rejected");
+    }
+
+    let read = Request::builder()
+        .uri("/api/snapshot")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())?;
+    assert_eq!(app.oneshot(read).await?.status(), StatusCode::OK);
+    Ok(())
+}
+
+#[tokio::test]
+async fn forged_access_tokens_cause_at_most_one_key_fetch() -> TestResult {
+    let fetches = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new(tokio::sync::Notify::new());
+    let app = axum::Router::new().route(
+        "/cdn-cgi/access/certs",
+        axum::routing::get({
+            let (fetches, release) = (Arc::clone(&fetches), Arc::clone(&release));
+            move || async move {
+                fetches.fetch_add(1, Ordering::SeqCst);
+                release.notified().await;
+                axum::Json(test_jwks())
+            }
+        }),
+    );
+    let (team_domain, server) = serve_app(app).await?;
+    let verifier = Arc::new(CloudflareAccessVerifier::new(&CloudflareAccessConfig {
+        team_domain: team_domain.clone(),
+        aud: "aud".to_owned(),
+    })?);
+
+    // The request that started the fetch goes away, as a disconnecting client would cause.
+    let abandoned = tokio::spawn({
+        let (verifier, jwt) = (
+            Arc::clone(&verifier),
+            access_jwt("abandoned", &team_domain)?,
+        );
+        async move { verifier.verify_token(&jwt).await }
+    });
+    while fetches.load(Ordering::SeqCst) == 0 {
+        tokio::task::yield_now().await;
+    }
+    abandoned.abort();
+
+    let mut attempts = Vec::new();
+    for attempt in 0..50 {
+        let jwt = access_jwt(&format!("forged-{attempt}"), &team_domain)?;
+        let verifier = Arc::clone(&verifier);
+        attempts.push(tokio::spawn(
+            async move { verifier.verify_token(&jwt).await },
+        ));
+    }
+    let valid = access_jwt("cf-test-kid-1", &team_domain)?;
+    let valid_attempt = tokio::spawn({
+        let (verifier, jwt) = (Arc::clone(&verifier), valid.clone());
+        async move { verifier.verify_token(&jwt).await }
+    });
+    release.notify_one();
+    for attempt in attempts {
+        assert!(!attempt.await?);
+    }
+    assert!(valid_attempt.await?);
+    assert!(verifier.verify_token(&valid).await);
+    assert_eq!(fetches.load(Ordering::SeqCst), 1);
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn worker_state_updates_cannot_undo_an_operator_pause_or_outlive_their_session() -> TestResult
+{
+    let tmp = TempDir::new()?;
+    let state = test_state_with_github(&tmp, None, Arc::new(NoopGitHubClient))?;
+    let (_rx, conn) = connect(&state, "vps-1", Vec::new()).await;
+    let guard_state = || async {
+        let workers = state.list_worker_snapshots().await;
+        workers.first().map(|w| w.guard_state.clone())
+    };
+    let report = |conn: Uuid, guard_state: WorkerGuardState| {
+        let update = WorkerToBroker::StateUpdate {
+            guard_state,
+            active_runs: Vec::new(),
+        };
+        state.handle_worker_message("vps-1", conn, update)
+    };
+    let guarded = WorkerGuardState::Guarded {
+        code: "disk_low".to_owned(),
+        reason: "disk".to_owned(),
+    };
+
+    for (mode, expected) in [
+        (
+            WorkerControlMode::Pause,
+            WorkerGuardState::PausedManual {
+                reason: "maintenance".to_owned(),
+            },
+        ),
+        (
+            WorkerControlMode::Drain,
+            WorkerGuardState::Draining {
+                reason: "maintenance".to_owned(),
+            },
+        ),
+    ] {
+        state
+            .set_worker_control("vps-1", mode, Some("maintenance".to_owned()))
+            .await?;
+        for reported in [WorkerGuardState::Ready, guarded.clone()] {
+            report(conn, reported).await;
+            assert_eq!(guard_state().await, Some(expected.clone()));
+        }
+        let run = state
+            .enqueue_run(enqueue_request(sample_plan(false)?))
+            .await?;
+        assert_eq!(run.status, RunStatus::Queued, "{mode:?} must hold runs");
+    }
+
+    state
+        .set_worker_control("vps-1", WorkerControlMode::Resume, None)
+        .await?;
+    report(conn, guarded.clone()).await;
+    assert_eq!(guard_state().await, Some(guarded));
+
+    let (_new_rx, _) = connect(&state, "vps-1", Vec::new()).await;
+    report(
+        conn,
+        WorkerGuardState::PausedManual {
+            reason: "stale".to_owned(),
+        },
+    )
+    .await;
+    assert_eq!(guard_state().await, Some(WorkerGuardState::Ready));
+    Ok(())
+}
+
+#[tokio::test]
+async fn workers_outside_the_heavy_list_cannot_claim_heavy_runs() -> TestResult {
+    let heavy_plan = || -> TestResult<_> {
+        let mut plan = sample_plan(false)?;
+        plan.tier = JobTier::Heavy;
+        Ok(plan)
+    };
+    let tmp = TempDir::new()?;
+    let state = test_state_with_github(&tmp, None, Arc::new(NoopGitHubClient))?;
+    let (_rx, _) = connect(&state, "vps-1", Vec::new()).await;
+    let snapshots = state.list_worker_snapshots().await;
+    assert_eq!(snapshots[0].capabilities.allowed_tiers, [JobTier::Light]);
+    assert_eq!(snapshots[0].capabilities.max_heavy_slots, 0);
+    let mut pinned = enqueue_request(heavy_plan()?);
+    pinned.target_override = Some("vps-1".to_owned());
+    let run = state.enqueue_run(pinned).await?;
+    assert_eq!(run.status, RunStatus::Queued);
+
+    let tmp = TempDir::new()?;
+    let cfg = BrokerConfig::default()
+        .with_db_path(tmp.path().join("broker.db"))
+        .with_artifacts_dir(tmp.path().join("artifacts"))
+        .with_priority(PriorityOrder {
+            light: vec!["vps-1".to_owned()],
+            heavy: Vec::new(),
+        });
+    let store = Store::open(&cfg.db_path)?;
+    let unrestricted = BrokerState::new(cfg, store, Arc::new(NoopGitHubClient))?;
+    let (_rx, _) = connect(&unrestricted, "vps-1", Vec::new()).await;
+    let snapshots = unrestricted.list_worker_snapshots().await;
+    assert!(
+        snapshots[0]
+            .capabilities
+            .allowed_tiers
+            .contains(&JobTier::Heavy)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn github_fallback_claims_the_run_before_dispatching() -> TestResult {
+    let tmp = TempDir::new()?;
+    let gh = Arc::new(MockGitHubClient::new());
+    let github = Arc::clone(&gh) as Arc<dyn GitHubClient>;
+    let state = test_state_with_github(&tmp, Some("whsec"), github)?;
+    let run = state
+        .enqueue_run(enqueue_request(github_overflow_plan()?))
+        .await?;
+    backdate_run_created_at(&state.config.db_path, run.id, 5)?;
+
+    for fail in [true, false] {
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let proceed = Arc::new(tokio::sync::Notify::new());
+        let hook = (Arc::clone(&entered), Arc::clone(&proceed));
+        *gh.dispatch_hook.lock().await = Some((hook, fail));
+        let automatic = tokio::spawn({
+            let state = Arc::clone(&state);
+            async move { state.schedule_pending().await }
+        });
+        entered.notified().await;
+
+        // While the first dispatch is on its way, nothing else may act on the run.
+        assert!(state.manual_fallback(run.id).await.is_err());
+        let (_rx, conn) = connect_without_scheduling(&state, "vps-1").await;
+        assert!(
+            !state
+                .store
+                .try_mark_run_running(run.id, "vps-1", Utc::now(), None)?
+        );
+        state.handle_worker_disconnect("vps-1", conn).await;
+        proceed.notify_one();
+        automatic.await?;
+
+        let record = state.store.get_run(run.id)?.ok_or("run missing")?.record;
+        if fail {
+            assert_eq!(record.status, RunStatus::Queued);
+            assert_eq!((record.conclusion, record.finished_at), (None, None));
+            assert!(record.fallback_error.is_some());
+            assert!(gh.dispatched_workflows.lock().await.is_empty());
+        } else {
+            assert_eq!(record.conclusion, Some(RunConclusion::DispatchedGithub));
+            assert_eq!(gh.dispatched_workflows.lock().await.len(), 1);
+        }
+    }
+
+    // A run cancelled after it was read is neither dispatched nor overwritten.
+    let run = state
+        .enqueue_run(enqueue_request(github_overflow_plan()?))
+        .await?;
+    state.cancel_run(run.id, "stop").await?;
+    assert!(
+        !state
+            .store
+            .try_claim_queued_for_fallback(run.id, "claim", Utc::now())?
+    );
+    assert!(!state.store.release_fallback_claim(run.id, None)?);
+    let record = state.store.get_run(run.id)?.ok_or("run missing")?.record;
+    assert_eq!(record.conclusion, Some(RunConclusion::Cancelled));
+    Ok(())
+}
+
+/// Opens a session without a `Hello`, which would wait for the scheduler.
+async fn connect_without_scheduling(
+    state: &BrokerState,
+    worker_id: &str,
+) -> (mpsc::UnboundedReceiver<BrokerToWorker>, Uuid) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let conn = state.handle_worker_connect(worker_id.to_owned(), tx).await;
+    (rx, conn)
+}
+
+#[tokio::test]
+async fn overflow_is_held_when_the_quota_is_malformed_or_stale() -> TestResult {
+    let parse = |body: &str| {
+        parse_github_billing_usage(
+            body,
+            2026,
+            12,
+            2000,
+            100,
+            Utc::now(),
+            &std::collections::HashSet::new(),
+        )
+    };
+    assert!(parse(r#"{"usageItems":[]}"#).is_ok());
+    for changed in ["{}", r#"{"usage_items":[]}"#, r#"{"usageItems":null}"#] {
+        assert!(parse(changed).is_err(), "accepted {changed}");
+    }
+
+    let tmp = TempDir::new()?;
+    let gh = Arc::new(MockGitHubClient::new());
+    let cfg = BrokerConfig::default()
+        .with_db_path(tmp.path().join("broker.db"))
+        .with_artifacts_dir(tmp.path().join("artifacts"))
+        .with_github(GitHubAppConfig {
+            app_id: 1,
+            private_key_pem: "unused-in-mock".to_owned(),
+            private_key_pem_path: None,
+            webhook_secret: "whsec".to_owned(),
+            api_base_url: "https://api.github.com".to_owned(),
+        })
+        .with_github_billing(GitHubBillingConfig {
+            username: "test-owner".to_owned(),
+            monthly_free_minutes: 2000,
+            overflow_reserve_minutes: 100,
+            token: "billing-token".to_owned(),
+            api_base_url: "http://127.0.0.1:9".to_owned(),
+        });
+    let store = Store::open(&cfg.db_path)?;
+    let state = BrokerState::new(cfg, store, Arc::clone(&gh) as Arc<dyn GitHubClient>)?;
+    let run = state
+        .enqueue_run(enqueue_request(github_overflow_plan()?))
+        .await?;
+    backdate_run_created_at(&state.config.db_path, run.id, 5)?;
+    let now = Utc::now();
+    for (age, expect_dispatch) in [
+        (Duration::hours(6) + Duration::minutes(1), false),
+        (Duration::hours(5), true),
+    ] {
+        let quota = GitHubActionsQuota {
+            month: now.format("%Y-%m").to_string(),
+            used_minutes: 0.0,
+            limit_minutes: 2000,
+            remaining_minutes: 2000.0,
+            reserve_minutes: 100,
+            overflow_blocked: false,
+            refreshed_at: now - age,
+            stale_error: None,
+        };
+        state.set_cached_quota_for_test(quota, true).await;
+        state.schedule_pending().await;
+        let dispatched = !gh.dispatched_workflows.lock().await.is_empty();
+        assert_eq!(dispatched, expect_dispatch, "quota aged {age}");
+        let record = state.store.get_run(run.id)?.ok_or("run missing")?.record;
+        let held = record
+            .fallback_error
+            .is_some_and(|err| err.contains("more than 6h old"));
+        assert_eq!(held, !expect_dispatch);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_logs_are_capped_with_one_notice_even_across_a_restart() -> TestResult {
+    let tmp = TempDir::new()?;
+    let state = test_state_with_github(&tmp, None, Arc::new(NoopGitHubClient))?;
+    let (_rx, conn) = connect(&state, "vps-1", Vec::new()).await;
+    let run = state
+        .enqueue_run(enqueue_request(sample_plan(false)?))
+        .await?;
+    let chunk = |seq: u64, text: String| WorkerToBroker::LogChunk {
+        run_id: run.id,
+        step_index: 0,
+        stream: LogStream::Stdout,
+        seq,
+        text,
+    };
+    for seq in 0..18 {
+        state
+            .handle_worker_message("vps-1", conn, chunk(seq, "x".repeat(MIB)))
+            .await;
+    }
+    let logs = state.store.list_logs(run.id, None, 100)?;
+    assert_eq!(logs.len(), 17);
+    let last = logs.last().ok_or("no logs")?;
+    assert_eq!(
+        (last.stream, last.text.as_str()),
+        (LogStream::System, LOG_TRUNCATION_NOTICE)
+    );
+
+    let restarted = BrokerState::new(
+        state.config.clone(),
+        state.store.clone(),
+        Arc::new(NoopGitHubClient),
+    )?;
+    let active = ActiveRunSummary {
+        run_id: run.id,
+        repo: REPO.to_owned(),
+        ref_name: "feat/x".to_owned(),
+        tier: JobTier::Light,
+        current_step: None,
+        step_index: 0,
+        total_steps: 1,
+        started_at: Utc::now(),
+    };
+    let (_rx, conn) = connect(&restarted, "vps-1", vec![active]).await;
+    restarted
+        .handle_worker_message("vps-1", conn, chunk(18, "more".to_owned()))
+        .await;
+    assert_eq!(restarted.store.count_logs(run.id)?, 17);
+    Ok(())
+}
+
+#[tokio::test]
+async fn total_log_budget_drops_the_oldest_completed_runs_first() -> TestResult {
+    let tmp = TempDir::new()?;
+    let state = test_state_with_github(&tmp, None, Arc::new(NoopGitHubClient))?;
+    let mut runs = Vec::new();
+    for _ in 0..3 {
+        let mut request = enqueue_request(sample_plan(false)?);
+        request.pr_number = Some(runs.len() as u64);
+        let run = state.enqueue_run(request).await?;
+        let lines: Vec<LogLineRecord> = (0..4)
+            .map(|seq| LogLineRecord {
+                run_id: run.id,
+                step_index: 0,
+                stream: LogStream::Stdout,
+                seq,
+                text: if seq == 0 {
+                    String::new()
+                } else {
+                    "x".repeat(MIB)
+                },
+                created_at: Utc::now(),
+            })
+            .collect();
+        state.store.append_log_batch(&lines)?;
+        assert_eq!(
+            state.store.log_usage(run.id)?,
+            (3 * MIB as u64 + MIN_LOG_LINE_COST, false)
+        );
+        runs.push(run.id);
+    }
+    // The oldest run is still queued, so only the other two may lose logs.
+    for run_id in &runs[1..] {
+        state.cancel_run(*run_id, "done").await?;
+    }
+    assert_eq!(state.store.prune_logs_to_budget(64 * MIB as u64)?, 0);
+    assert_eq!(state.store.prune_logs_to_budget(7 * MIB as u64)?, 4);
+    let counts = runs
+        .iter()
+        .map(|id| state.store.count_logs(*id))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(counts, [4, 0, 4]);
+    assert_eq!(state.store.prune_logs_to_budget(MIB as u64)?, 4);
+    assert_eq!(state.store.count_logs(runs[0])?, 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn every_response_carries_security_headers() -> TestResult {
+    let tmp = TempDir::new()?;
+    let state = test_state_with_github(&tmp, None, Arc::new(NoopGitHubClient))?;
+    let run = state
+        .enqueue_run(enqueue_request(sample_plan(false)?))
+        .await?;
+    let app = build_router(state);
+    let html_csp = "frame-ancestors 'none'; object-src 'none'; base-uri 'none'";
+    let strict_csp = "default-src 'none'; frame-ancestors 'none'";
+    for (uri, csp) in [
+        ("/".to_owned(), html_csp),
+        (format!("/runs/{}", run.id), html_csp),
+        (format!("/api/runs/{}/logs/raw", run.id), strict_csp),
+        (
+            format!("/api/runs/{}/artifacts/none.zip", run.id),
+            strict_csp,
+        ),
+        ("/health".to_owned(), strict_csp),
+        ("/no-such-page".to_owned(), strict_csp),
+    ] {
+        let request = Request::builder().uri(&uri).body(Body::empty())?;
+        let resp = app.clone().oneshot(request).await?;
+        for (name, expected) in [
+            ("x-content-type-options", "nosniff"),
+            ("x-frame-options", "DENY"),
+            ("referrer-policy", "no-referrer"),
+            ("content-security-policy", csp),
+        ] {
+            assert_eq!(
+                resp.headers().get(name).and_then(|v| v.to_str().ok()),
+                Some(expected),
+                "{name} on {uri}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn dashboard_requests_that_change_state_carry_the_csrf_header() {
+    let ui = crate::EMBEDDED_UI_HTML;
+    assert!(ui.contains(r#"if (method !== "GET") headers["X-Ci-Router-Csrf"] = "1";"#));
+    for (at, _) in ui.match_indices("fetch(\"/api/") {
+        let call: String = ui[at..].chars().take(200).collect();
+        assert!(call.contains(r#""X-Ci-Router-Csrf": "1""#), "{call}");
+    }
+}

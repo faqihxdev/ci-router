@@ -1,0 +1,23 @@
+{
+  "id": "win-1",
+  "displayName": "Windows Worker",
+  "brokerWsUrl": "wss://ci.example.com/ws/worker",
+  "token": "<raw-win-1-worker-bearer-token>",
+  "workRoot": "C:/ci-router/work",
+  "cacheRoot": "C:/ci-router/cache",
+  "logFile": "C:/ci-router/logs/worker.log",
+  "allowedTiers": ["light", "heavy"],
+  "maxSlots": 4,
+  "maxHeavySlots": 2,
+  "extraTools": [],
+  "guards": {
+    "minDiskFreeGb": 10.0,
+    "minRamFreeMb": 3072,
+    "maxCpuPct": 85.0,
+    "minBatteryPct": 0,
+    "requireNormalThermal": false,
+    "requireGreenMemoryPressure": false,
+    "checkFullscreen": true,
+    "blockedProcesses": ["obs64.exe"]
+  }
+}

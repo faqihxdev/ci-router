@@ -1,0 +1,25 @@
+{
+  "brokerUrl": "https://ci.example.com",
+  "adminTokenFile": "admin.token",
+  "linux": {
+    "sshHost": "root@ci.example.com",
+    "workerId": "vps-1",
+    "domain": "ci.example.com",
+    "nginxSite": "ci-router",
+    "tlsCert": "/etc/ssl/certs/ci-router.crt",
+    "tlsKey": "/etc/ssl/private/ci-router.key",
+    "rustupHome": null,
+    "cargoHome": null
+  },
+  "mac": {
+    "sshHost": "builder@mac.example.com",
+    "workerId": "mac-1",
+    "label": "com.example.ci-router-worker",
+    "installDir": "/Users/Shared/ci-router"
+  },
+  "windows": {
+    "workerId": "win-1",
+    "taskName": "ci-router-worker",
+    "installDir": "C:\\ci-router"
+  }
+}

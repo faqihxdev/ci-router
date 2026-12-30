@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.ci-router-worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/Shared/ci-router/ci-router</string>
+    <string>worker</string>
+    <string>--config</string>
+    <string>/Users/Shared/ci-router/worker.json</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Users/&lt;your-user&gt;/.local/share/fnm/aliases/default/bin:/Users/&lt;your-user&gt;/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>COREPACK_HOME</key>
+    <string>/Users/Shared/ci-router/cache/corepack</string>
+    <key>COREPACK_ENABLE_DOWNLOAD_PROMPT</key>
+    <string>0</string>
+    <key>RUST_LOG</key>
+    <string>info</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+  <key>StandardOutPath</key>
+  <string>/Users/Shared/ci-router/logs/worker.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/Shared/ci-router/logs/worker.err.log</string>
+</dict>
+</plist>

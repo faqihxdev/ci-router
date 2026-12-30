@@ -1,0 +1,47 @@
+{
+  "bindAddr": "127.0.0.1:43874",
+  "publicUrl": "https://ci.example.com",
+  "dbPath": "/opt/ci-router/data/ci-router.db",
+  "artifactsDir": "/opt/ci-router/data/artifacts",
+  "logRetentionDays": 14,
+  "artifactRetentionDays": 7,
+  "maxArtifactsBytes": 2147483648,
+  "requireAdminAuth": true,
+  "adminTokenSha256": "<sha256-hex-of-cli-admin-bearer-token>",
+  "secretsKeyPath": "/etc/ci-router/secrets.key",
+  "cloudflareAccess": {
+    "teamDomain": "https://<your-team>.cloudflareaccess.com",
+    "aud": "<cloudflare-access-application-aud-tag>"
+  },
+  "priority": {
+    "light": ["vps-1", "mac-1", "win-1"],
+    "heavy": ["mac-1", "win-1"]
+  },
+  "workerTokens": {
+    "vps-1": "<sha256-hex-of-vps-1-worker-bearer-token>",
+    "mac-1": "<sha256-hex-of-mac-1-worker-bearer-token>",
+    "win-1": "<sha256-hex-of-win-1-worker-bearer-token>"
+  },
+  "github": {
+    "appId": 0,
+    "privateKeyPemPath": "/opt/ci-router/config/github-app.pem",
+    "webhookSecret": "<github-webhook-hmac-secret>",
+    "apiBaseUrl": "https://api.github.com"
+  },
+  "githubBilling": {
+    "username": "<github-username>",
+    "monthlyFreeMinutes": 2000,
+    "overflowReserveMinutes": 100,
+    "_tokenNote": "Set CI_ROUTER_GITHUB_BILLING_TOKEN in /etc/ci-router/billing.env (never store token in broker.json)"
+  },
+  "notifyHub": {
+    "url": "https://notify.example.com/v1/notify",
+    "token": "<notification-sender-key>",
+    "topic": "ci-router"
+  },
+  "posthog": {
+    "apiKey": "<posthog-project-api-key>",
+    "host": "https://us.i.posthog.com",
+    "distinctId": "ci-router-broker"
+  }
+}

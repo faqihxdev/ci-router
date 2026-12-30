@@ -1,0 +1,68 @@
+[workspace]
+members = [
+    "crates/protocol",
+    "crates/broker",
+    "crates/worker",
+    "crates/cli",
+]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+repository = "https://github.com/faqihxdev/ci-router"
+
+[workspace.dependencies]
+aho-corasick = "1.1.5"
+axum = { version = "0.8.9", features = ["ws", "macros"] }
+chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
+chrono = { version = "0.4.46", features = ["serde"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
+cron = "0.17.1"
+futures-util = "0.3.34"
+getrandom = "0.4.4"
+globset = "0.4.22"
+hex = "0.4.3"
+hmac = "0.13.0"
+jsonwebtoken = { version = "12.0.0", features = ["rust_crypto", "use_pem"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+schemars = { version = "1.2.3", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+subtle = "2.6.1"
+tempfile = "3.27.0"
+thiserror = "2.0.27"
+tokio = { version = "1.55.1", features = ["full"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["trace", "cors", "limit"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt", "json"] }
+uuid = { version = "1.30.0", features = ["v4", "serde"] }
+zeroize = "1.9.2"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_imports = "deny"
+dead_code = "warn"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+allow_attributes_without_reason = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 600" width="1280" height="600" role="img" aria-labelledby="cr-d-title cr-d-desc">
+  <title id="cr-d-title">ci-router architecture (dark theme)</title>
+  <desc id="cr-d-desc">A private GitHub App sends HMAC-verified webhooks to the Rust ci-router broker on 127.0.0.1:43874 with SQLite state. The broker ignores public repositories and fork pull requests, routes jobs by tier, OS, tools, and machine guards over outbound authenticated WebSockets to isolated workers on Linux, macOS, and Windows, decrypts XChaCha20-Poly1305 secrets solely for authorized post-check deploys, optionally triggers GitHub Actions workflow_dispatch overflow within quota reserves, serves the live dashboard and CLI behind Cloudflare Access or bearer auth, and sends optional webhook alerts and PostHog errors.</desc>
+  <defs>
+    <marker id="cr-d-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="cr-d-arr-pri" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#51a2ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="cr-d-arr-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#facc15" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="cr-d-arr-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#34d399" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <linearGradient id="cr-d-lg-d2" x1="37.61" y1="55.57" x2="26.39" y2="30.06" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#155dfc"/><stop offset="1" stop-color="#2b7fff"/></linearGradient><clipPath id="cr-d-lg-c2"><path d="M9.18 43.65A1.5 1.5 0 0 0 9.64 46.25L36.59 55.23A2 2 0 0 0 38.46 54.9L54.82 41.99A1.5 1.5 0 0 0 54.36 39.39L27.41 30.4A2 2 0 0 0 25.54 30.73Z"/></clipPath><linearGradient id="cr-d-lg-s2" x1="36.59" y1="44.41" x2="34.81" y2="49.74" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0f2a85" stop-opacity="0.8"/><stop offset="0.25" stop-color="#0f2a85" stop-opacity="0.46"/><stop offset="0.55" stop-color="#0f2a85" stop-opacity="0.16"/><stop offset="1" stop-color="#0f2a85" stop-opacity="0"/></linearGradient><linearGradient id="cr-d-lg-t2" x1="38.46" y1="44.09" x2="41.94" y2="48.49" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0f2a85" stop-opacity="0.8"/><stop offset="0.25" stop-color="#0f2a85" stop-opacity="0.46"/><stop offset="0.55" stop-color="#0f2a85" stop-opacity="0.16"/><stop offset="1" stop-color="#0f2a85" stop-opacity="0"/></linearGradient><radialGradient id="cr-d-lg-u2" cx="37.22" cy="42.52" r="7.61" gradientUnits="userSpaceOnUse"><stop offset="0.26" stop-color="#0f2a85" stop-opacity="0.8"/><stop offset="0.45" stop-color="#0f2a85" stop-opacity="0.46"/><stop offset="0.67" stop-color="#0f2a85" stop-opacity="0.16"/><stop offset="1" stop-color="#0f2a85" stop-opacity="0"/></radialGradient><radialGradient id="cr-d-lg-p2" cx="7" cy="45.37" r="20.01" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0f2a85" stop-opacity="0.55"/><stop offset="1" stop-color="#0f2a85" stop-opacity="0"/></radialGradient><linearGradient id="cr-d-lg-r2" x1="7" y1="45.37" x2="37.28" y2="44.52" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1447e6"/><stop offset="0.5" stop-color="#193cb8"/><stop offset="1" stop-color="#122e8a"/></linearGradient><linearGradient id="cr-d-lg-e2" x1="7" y1="45.37" x2="57" y2="40.27" gradientUnits="userSpaceOnUse"><stop offset="0.06" stop-color="#dbeafe" stop-opacity="0"/><stop offset="0.6" stop-color="#dbeafe" stop-opacity="0.8"/><stop offset="0.96" stop-color="#dbeafe" stop-opacity="0"/></linearGradient><linearGradient id="cr-d-lg-d1" x1="37.61" y1="44.76" x2="26.39" y2="19.24" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1f6dff"/><stop offset="1" stop-color="#4b9cff"/></linearGradient><clipPath id="cr-d-lg-c1"><path d="M9.18 32.83A1.5 1.5 0 0 0 9.64 35.43L36.59 44.41A2 2 0 0 0 38.46 44.09L54.82 31.17A1.5 1.5 0 0 0 54.36 28.57L27.41 19.59A2 2 0 0 0 25.54 19.91Z"/></clipPath><linearGradient id="cr-d-lg-s1" x1="36.59" y1="33.6" x2="34.81" y2="38.92" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0f2a85" stop-opacity="0.8"/><stop offset="0.25" stop-color="#0f2a85" stop-opacity="0.46"/><stop offset="0.55" stop-color="#0f2a85" stop-opacity="0.16"/><stop offset="1" stop-color="#0f2a85" stop-opacity="0"/></linearGradient><linearGradient id="cr-d-lg-t1" x1="38.46" y1="33.27" x2="41.94" y2="37.67" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0f2a85" stop-opacity="0.8"/><stop offset="0.25" stop-color="#0f2a85" stop-opacity="0.46"/><stop offset="0.55" stop-color="#0f2a85" stop-opacity="0.16"/><stop offset="1" stop-color="#0f2a85" stop-opacity="0"/></linearGradient><radialGradient id="cr-d-lg-u1" cx="37.22" cy="31.7" r="7.61" gradientUnits="userSpaceOnUse"><stop offset="0.26" stop-color="#0f2a85" stop-opacity="0.8"/><stop offset="0.45" stop-color="#0f2a85" stop-opacity="0.46"/><stop offset="0.67" stop-color="#0f2a85" stop-opacity="0.16"/><stop offset="1" stop-color="#0f2a85" stop-opacity="0"/></radialGradient><radialGradient id="cr-d-lg-p1" cx="7" cy="34.55" r="20.01" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0f2a85" stop-opacity="0.55"/><stop offset="1" stop-color="#0f2a85" stop-opacity="0"/></radialGradient><linearGradient id="cr-d-lg-r1" x1="7" y1="34.55" x2="37.28" y2="33.7" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1447e6"/><stop offset="0.5" stop-color="#193cb8"/><stop offset="1" stop-color="#122e8a"/></linearGradient><linearGradient id="cr-d-lg-e1" x1="7" y1="34.55" x2="57" y2="29.45" gradientUnits="userSpaceOnUse"><stop offset="0.06" stop-color="#dbeafe" stop-opacity="0"/><stop offset="0.6" stop-color="#dbeafe" stop-opacity="0.8"/><stop offset="0.96" stop-color="#dbeafe" stop-opacity="0"/></linearGradient><linearGradient id="cr-d-lg-d0" x1="37.61" y1="33.94" x2="26.39" y2="8.43" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3489ff"/><stop offset="0.5" stop-color="#51a2ff"/><stop offset="1" stop-color="#74b5ff"/></linearGradient><clipPath id="cr-d-lg-c0"><path d="M9.18 22.01A1.5 1.5 0 0 0 9.64 24.61L36.59 33.6A2 2 0 0 0 38.46 33.27L54.82 20.35A1.5 1.5 0 0 0 54.36 17.75L27.41 8.77A2 2 0 0 0 25.54 9.1Z"/></clipPath><linearGradient id="cr-d-lg-e0" x1="7" y1="23.73" x2="57" y2="18.63" gradientUnits="userSpaceOnUse"><stop offset="0.06" stop-color="#dbeafe" stop-opacity="0"/><stop offset="0.6" stop-color="#dbeafe" stop-opacity="0.8"/><stop offset="0.96" stop-color="#dbeafe" stop-opacity="0"/></linearGradient>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace; }
+      .node { fill: #171717; stroke: #2e2e2e; stroke-width: 1.4; }
+      .raised { fill: #1f1f1f; stroke: #525252; stroke-width: 1.5; }
+      .gate { fill: #171717; stroke: #eab308; stroke-width: 1.5; stroke-dasharray: 6 4; }
+      .opt { fill: #121212; stroke: #4a4a4a; stroke-width: 1.4; stroke-dasharray: 5 4; }
+      .name { fill: #fafafa; font-size: 18px; font-weight: 600; }
+      .detail { fill: #d4d4d4; font-size: 14px; }
+      .caption { fill: #a3a3a3; font-size: 12.5px; }
+      .tag { fill: #a3a3a3; font-size: 11.5px; }
+      .tag-pri { fill: #51a2ff; font-size: 11.5px; }
+      .tag-warn { fill: #fde047; font-size: 11.5px; }
+      .tag-ok { fill: #34d399; font-size: 11.5px; }
+      .edge { fill: none; stroke: #8a8a8a; stroke-width: 1.75; marker-end: url(#cr-d-arr); stroke-linejoin: round; }
+      .edge-dash { fill: none; stroke: #6b6b6b; stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#cr-d-arr); stroke-linejoin: round; }
+      .edge-pri { fill: none; stroke: #51a2ff; stroke-width: 1.85; marker-start: url(#cr-d-arr-pri); marker-end: url(#cr-d-arr-pri); stroke-linejoin: round; }
+      .edge-warn { fill: none; stroke: #facc15; stroke-width: 1.75; marker-end: url(#cr-d-arr-warn); stroke-linejoin: round; }
+      .edge-ok { fill: none; stroke: #34d399; stroke-width: 1.75; marker-end: url(#cr-d-arr-ok); stroke-linejoin: round; }
+      .both { marker-start: url(#cr-d-arr); }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1278" height="598" rx="14" fill="#0a0a0a" stroke="#262626" stroke-width="1.25"/>
+
+  <g transform="translate(36, 21.5) scale(0.44)" fill="none">
+    <path d="M9.18 43.65A1.5 1.5 0 0 0 9.64 46.25L36.59 55.23A2 2 0 0 0 38.46 54.9L54.82 41.99A1.5 1.5 0 0 0 54.36 39.39L27.41 30.4A2 2 0 0 0 25.54 30.73Z" fill="url(#cr-d-lg-d2)"/><g clip-path="url(#cr-d-lg-c2)"><path d="M9.18 43.65A1.5 1.5 0 0 0 9.64 46.25L36.59 55.23A2 2 0 0 0 38.46 54.9L54.82 41.99A1.5 1.5 0 0 0 54.36 39.39L27.41 30.4A2 2 0 0 0 25.54 30.73Z" fill="url(#cr-d-lg-p2)"/><g shape-rendering="crispEdges"><path d="M37.22 42.52L34.81 49.74L5.23 39.88L7 34.55Z" fill="url(#cr-d-lg-s2)"/><path d="M37.22 42.52L41.94 48.49L60.48 33.85L57 29.45Z" fill="url(#cr-d-lg-t2)"/><path d="M37.22 42.52L34.81 49.74A7.61 7.61 0 0 0 41.94 48.49Z" fill="url(#cr-d-lg-u2)"/></g><path d="M7 45.37L37.28 44.52L37.22 42.52L26.39 30.06Z" fill="url(#cr-d-lg-r2)"/><path d="M9.77 45.85L36.72 54.83A1.58 1.58 0 0 0 38.2 54.57L54.56 41.66" stroke="url(#cr-d-lg-e2)" stroke-width="0.4"/></g><path d="M9.18 32.83A1.5 1.5 0 0 0 9.64 35.43L36.59 44.41A2 2 0 0 0 38.46 44.09L54.82 31.17A1.5 1.5 0 0 0 54.36 28.57L27.41 19.59A2 2 0 0 0 25.54 19.91Z" fill="url(#cr-d-lg-d1)"/><g clip-path="url(#cr-d-lg-c1)"><path d="M9.18 32.83A1.5 1.5 0 0 0 9.64 35.43L36.59 44.41A2 2 0 0 0 38.46 44.09L54.82 31.17A1.5 1.5 0 0 0 54.36 28.57L27.41 19.59A2 2 0 0 0 25.54 19.91Z" fill="url(#cr-d-lg-p1)"/><g shape-rendering="crispEdges"><path d="M37.22 31.7L34.81 38.92L5.23 29.06L7 23.73Z" fill="url(#cr-d-lg-s1)"/><path d="M37.22 31.7L41.94 37.67L60.48 23.04L57 18.63Z" fill="url(#cr-d-lg-t1)"/><path d="M37.22 31.7L34.81 38.92A7.61 7.61 0 0 0 41.94 37.67Z" fill="url(#cr-d-lg-u1)"/></g><path d="M7 34.55L37.28 33.7L37.22 31.7L26.39 19.24Z" fill="url(#cr-d-lg-r1)"/><path d="M9.77 35.03L36.72 44.02A1.58 1.58 0 0 0 38.2 43.76L54.56 30.84" stroke="url(#cr-d-lg-e1)" stroke-width="0.4"/></g><path d="M9.18 22.01A1.5 1.5 0 0 0 9.64 24.61L36.59 33.6A2 2 0 0 0 38.46 33.27L54.82 20.35A1.5 1.5 0 0 0 54.36 17.75L27.41 8.77A2 2 0 0 0 25.54 9.1Z" fill="url(#cr-d-lg-d0)"/><g clip-path="url(#cr-d-lg-c0)"><path d="M9.77 24.21L36.72 33.2A1.58 1.58 0 0 0 38.2 32.94L54.56 20.02" stroke="url(#cr-d-lg-e0)" stroke-width="0.4"/></g>
+  </g>
+  <text x="72" y="42" fill="#fafafa" font-size="18" font-weight="600">ci-router architecture</text>
+  <text x="40" y="68" class="caption">Private repositories only. Checks stay secret-free in isolated workspaces; encrypted deploy secrets unlock only on authorized pushes.</text>
+
+  <circle cx="905" cy="36" r="4" fill="#51a2ff"/>
+  <text x="916" y="40" class="tag mono">outbound WS dispatch</text>
+  <path d="M 1090 36 H 1118" stroke="#eab308" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <text x="1126" y="40" class="tag mono">security boundary</text>
+
+  <path class="edge" d="M 1130 148 V 104 H 500 V 148"/>
+  <text x="815" y="95" text-anchor="middle" class="tag mono">artifact upload (&lt;= 100 MiB) · on-demand vitals · masked logs</text>
+
+  <path class="edge both" d="M 270 212 H 365"/>
+  <text x="317" y="196" text-anchor="middle" class="tag mono">HMAC webhook</text>
+  <text x="317" y="232" text-anchor="middle" class="tag mono">Check Runs</text>
+
+  <path class="edge-pri" d="M 635 212 H 730"/>
+  <text x="682" y="196" text-anchor="middle" class="tag-pri mono">outbound WSS</text>
+  <text x="682" y="232" text-anchor="middle" class="tag-pri mono">jobs · logs</text>
+
+  <path class="edge" d="M 960 212 H 1020"/>
+  <text x="990" y="196" text-anchor="middle" class="tag mono">exec</text>
+
+  <path class="edge both" d="M 155 382 V 328 H 415 V 276"/>
+  <text x="285" y="318" text-anchor="middle" class="tag mono">Auth · /api · SSE</text>
+
+  <path class="edge-warn" d="M 500 382 V 276"/>
+  <text x="488" y="358" text-anchor="end" class="tag-warn mono">deploy only</text>
+
+  <path class="edge-dash" d="M 565 276 V 348 H 845 V 382"/>
+  <text x="705" y="366" text-anchor="middle" class="tag mono">workflow_dispatch · quota guard</text>
+
+  <path class="edge-ok" d="M 612 276 V 308 H 1130 V 382"/>
+  <text x="985" y="298" text-anchor="middle" class="tag-ok mono">webhook alerts · PostHog errors</text>
+
+  <rect class="node" x="40" y="148" width="230" height="128" rx="10"/>
+  <circle cx="64" cy="176" r="4.5" fill="#3b82f6"/>
+  <text class="name" x="78" y="182">GitHub App</text>
+  <text class="detail" x="60" y="210">Private repos only</text>
+  <text class="caption" x="60" y="236">X-GitHub-Delivery dedup</text>
+  <text class="caption" x="60" y="256">Ignores public &amp; fork PRs</text>
+
+  <rect class="raised" x="365" y="148" width="270" height="128" rx="10"/>
+  <circle cx="389" cy="176" r="4.5" fill="#3b82f6"/>
+  <text class="name" x="403" y="182">ci-router broker</text>
+  <text class="detail mono" x="385" y="210">127.0.0.1:43874 · SQLite</text>
+  <text class="caption" x="385" y="236">Tier, OS, tool &amp; guard router</text>
+  <text class="caption" x="385" y="256">Tested-tree skip · billing guard</text>
+
+  <rect class="gate" x="730" y="148" width="230" height="128" rx="10"/>
+  <circle cx="754" cy="176" r="4.5" fill="#facc15"/>
+  <text class="name" x="768" y="182">Worker isolation</text>
+  <text class="detail" x="750" y="210">SHA-256 token · 0700 dir</text>
+  <text class="caption" x="750" y="236">Strips host cloud &amp; AI env</text>
+  <text class="caption" x="750" y="256">Per-repo check/deploy caches</text>
+
+  <rect class="node" x="1020" y="148" width="220" height="128" rx="10"/>
+  <circle cx="1044" cy="176" r="4.5" fill="#34d399"/>
+  <text class="name" x="1058" y="182">Worker fleet (3)</text>
+  <text class="detail" x="1040" y="210">vps-1 · light · 2 slots</text>
+  <text class="caption" x="1040" y="236">mac-1 · light &amp; heavy · 3 slots</text>
+  <text class="caption" x="1040" y="256">win-1 · light &amp; heavy · 4 slots</text>
+
+  <rect class="node" x="40" y="382" width="230" height="128" rx="10"/>
+  <circle cx="64" cy="410" r="4.5" fill="#3b82f6"/>
+  <text class="name" x="78" y="416">Dashboard &amp; CLI</text>
+  <text class="detail" x="60" y="444">Embedded UI · ci-router CLI</text>
+  <text class="caption" x="60" y="470">CF Access JWT or Bearer token</text>
+  <text class="caption" x="60" y="490">Vitals, SSE logs, pause &amp; drain</text>
+
+  <rect class="gate" x="365" y="382" width="270" height="128" rx="10"/>
+  <circle cx="389" cy="410" r="4.5" fill="#facc15"/>
+  <text class="name" x="403" y="416">Encrypted secrets</text>
+  <text class="detail" x="385" y="444">XChaCha20-Poly1305</text>
+  <text class="caption" x="385" y="470">AAD bound to repo &amp; key name</text>
+  <text class="caption" x="385" y="490">Masked in logs &amp; ZIP artifacts</text>
+
+  <rect class="opt" x="730" y="382" width="230" height="128" rx="10"/>
+  <circle cx="754" cy="410" r="4.5" fill="#a3a3a3"/>
+  <text class="name" x="768" y="416">GitHub overflow</text>
+  <text class="detail" x="750" y="444">Opt-in fallback after wait</text>
+  <text class="caption" x="750" y="470">Held below quota reserve</text>
+  <text class="caption" x="750" y="490">Checks only · never deploys</text>
+
+  <rect class="node" x="1020" y="382" width="220" height="128" rx="10"/>
+  <circle cx="1044" cy="410" r="4.5" fill="#34d399"/>
+  <text class="name" x="1058" y="416">Alerts &amp; errors</text>
+  <text class="detail" x="1040" y="444">Webhooks · PostHog (opt.)</text>
+  <text class="caption" x="1040" y="470">Default-branch fail &amp; recovery</text>
+  <text class="caption" x="1040" y="490">Sanitized broker/worker/UI logs</text>
+
+  <line x1="40" y1="544" x2="1240" y2="544" stroke="#262626" stroke-width="1"/>
+  <text x="40" y="572" class="tag mono">SINGLE RUST BINARY (BROKER · WORKER · CLI)</text>
+  <text x="640" y="572" text-anchor="middle" class="tag mono">SECRET-FREE CHECKS · EXCLUSIVE DEPLOYS</text>
+  <text x="1240" y="572" text-anchor="end" class="tag mono">E2E PROOF VIA SCRIPTS/PROVE.PS1</text>
+</svg>

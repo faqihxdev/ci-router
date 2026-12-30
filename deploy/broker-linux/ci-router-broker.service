@@ -1,0 +1,55 @@
+[Unit]
+Description=ci-router Broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ci-router
+Group=ci-router
+WorkingDirectory=/opt/ci-router
+ExecStart=/opt/ci-router/current/ci-router broker --config /opt/ci-router/config/broker.json
+Restart=on-failure
+RestartSec=5
+Environment=RUST_LOG=info
+EnvironmentFile=-/etc/ci-router/billing.env
+# Optional: without this file the broker starts with the secret store disabled.
+Environment=CI_ROUTER_SECRETS_KEY_PATH=/etc/ci-router/secrets.key
+
+# Resource bounds so the broker cannot starve sibling services on the Linux VPS
+MemoryHigh=512M
+MemoryMax=768M
+
+# Hardening matching Linux VPS policy
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateIPC=true
+RemoveIPC=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectProc=invisible
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077
+ReadWritePaths=/opt/ci-router/data
+ReadOnlyPaths=/opt/ci-router/config /opt/ci-router/current -/etc/ci-router/secrets.key
+
+[Install]
+WantedBy=multi-user.target
