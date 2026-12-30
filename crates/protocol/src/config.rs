@@ -80,6 +80,14 @@ pub fn normalize_git_sha(raw: Option<&str>) -> Option<&str> {
     }
 }
 
+/// Returns the trimmed repository default branch, falling back to `"main"` when absent or blank.
+#[must_use]
+pub fn normalize_default_branch(raw: Option<&str>) -> &str {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("main")
+}
+
 /// Returns `true` if any step script references an event-dependent `CI_ROUTER_*` variable
 /// (`CI_ROUTER_EVENT`, `CI_ROUTER_BASE_SHA`, `CI_ROUTER_PR_NUMBER`, `CI_ROUTER_REF`, or
 /// `CI_ROUTER_SHA`), making tested-tree reuse across events unsafe.
@@ -374,10 +382,6 @@ const fn default_timeout_minutes() -> u32 {
     15
 }
 
-fn default_push_branches() -> Vec<String> {
-    vec!["main".to_owned()]
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ArtifactWhen {
@@ -414,8 +418,9 @@ pub struct PullRequestEventConfig {
 pub struct PushEventConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
-    #[serde(default = "default_push_branches")]
-    pub branches: Vec<String>,
+    /// Branches that trigger push checks. Omit to match the repository's default branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branches: Option<Vec<String>>,
     #[serde(default)]
     pub steps: Option<Vec<String>>,
     #[serde(default)]
@@ -426,9 +431,21 @@ impl Default for PushEventConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            branches: default_push_branches(),
+            branches: None,
             steps: None,
             tier: None,
+        }
+    }
+}
+
+impl PushEventConfig {
+    /// Returns whether `branch` matches this push trigger, defaulting to `default_branch`
+    /// when `branches` is omitted.
+    #[must_use]
+    pub fn matches_branch(&self, branch: &str, default_branch: &str) -> bool {
+        match &self.branches {
+            Some(branches) => branches.iter().any(|b| b == branch),
+            None => branch == default_branch,
         }
     }
 }
@@ -437,16 +454,21 @@ impl Default for PushEventConfig {
 #[serde(rename_all = "camelCase")]
 pub struct ScheduleEventConfig {
     pub cron: String,
-    #[serde(default = "default_schedule_branch")]
-    pub branch: String,
+    /// Branch to run scheduled checks against. Omit to use the repository's default branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     #[serde(default)]
     pub steps: Option<Vec<String>>,
     #[serde(default)]
     pub tier: Option<JobTier>,
 }
 
-fn default_schedule_branch() -> String {
-    "main".to_owned()
+impl ScheduleEventConfig {
+    /// Returns the explicit scheduled branch or `default_branch` when omitted.
+    #[must_use]
+    pub fn effective_branch<'a>(&'a self, default_branch: &'a str) -> &'a str {
+        self.branch.as_deref().unwrap_or(default_branch)
+    }
 }
 
 const fn default_true() -> bool {
@@ -471,12 +493,13 @@ pub struct EventsConfig {
 pub struct DeployConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// Exact branch names, plus tag patterns ending in `*` such as `v*`. A pattern matches tags
-    /// only, never branches. Any ref other than the default branch must also be allowed by the
-    /// default branch's `.ci.json`, may use only the secrets listed there, and cannot turn off its
-    /// `afterCheck`. An empty list leaves only admin-triggered deploys.
-    #[serde(default = "default_push_branches")]
-    pub branches: Vec<String>,
+    /// Exact branch names, plus tag patterns ending in `*` such as `v*`. Omit to deploy on
+    /// the repository's default branch. A pattern matches tags only, never branches. Any ref
+    /// other than the default branch must also be allowed by the default branch's `.ci.json`,
+    /// may use only the secrets listed there, and cannot turn off its `afterCheck`. An empty
+    /// list leaves only admin-triggered deploys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branches: Option<Vec<String>>,
     /// Deploy only after the check run for the same commit succeeds.
     #[serde(default = "default_true")]
     pub after_check: bool,
@@ -505,21 +528,35 @@ pub struct DeployConfig {
 impl DeployConfig {
     /// `ref_name` is a branch name, or a full `refs/tags/<tag>` ref for tags.
     #[must_use]
-    pub fn allows_ref(&self, ref_name: &str) -> bool {
-        self.enabled
-            && match ref_name.strip_prefix(TAG_REF_PREFIX) {
-                Some(tag) => self
-                    .branches
+    pub fn allows_ref(&self, ref_name: &str, default_branch: &str) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        match &self.branches {
+            Some(branches) => match ref_name.strip_prefix(TAG_REF_PREFIX) {
+                Some(tag) => branches
                     .iter()
                     .filter_map(|entry| entry.strip_suffix('*'))
                     .any(|prefix| !prefix.is_empty() && tag.starts_with(prefix)),
-                None => !ref_name.contains('*') && self.branches.iter().any(|b| b == ref_name),
+                None => !ref_name.contains('*') && branches.iter().any(|b| b == ref_name),
+            },
+            None => {
+                !ref_name.starts_with(TAG_REF_PREFIX)
+                    && !ref_name.contains('*')
+                    && !default_branch.is_empty()
+                    && ref_name == default_branch
             }
+        }
     }
 
     /// Checks this deploy of `ref_name` against `base`, the default branch's deploy block.
-    pub fn check_policy(&self, base: Option<&Self>, ref_name: &str) -> Result<(), String> {
-        let Some(base) = base.filter(|base| base.allows_ref(ref_name)) else {
+    pub fn check_policy(
+        &self,
+        base: Option<&Self>,
+        ref_name: &str,
+        default_branch: &str,
+    ) -> Result<(), String> {
+        let Some(base) = base.filter(|base| base.allows_ref(ref_name, default_branch)) else {
             return Err(
                 "the default branch's .ci.json does not allow this ref to deploy".to_owned(),
             );
@@ -581,28 +618,44 @@ impl DeployConfig {
         validate_artifact_paths(&self.artifacts)?;
         validate_job_env_map(&self.env)?;
 
-        for entry in &self.branches {
-            let literal = entry.strip_suffix('*').unwrap_or(entry);
-            if literal.trim().is_empty()
-                || literal.trim() != literal
-                || literal.contains(['*', '?', '[', ']'])
-                || literal.starts_with("refs/")
-            {
-                return invalid(format!(
-                    "deploy.branches entry '{entry}' must be an exact branch name or a tag prefix ending in '*' such as 'v*'"
-                ));
-            }
-            if self.enabled
-                && self.after_check
-                && !entry.ends_with('*')
-                && !push.branches.contains(entry)
-            {
-                return invalid(format!(
-                    "deploy.branches entry '{entry}' must also be in events.push.branches when deploy.afterCheck is true"
-                ));
+        let mut first_non_tag_branch: Option<&str> = None;
+        if let Some(branches) = &self.branches {
+            for entry in branches {
+                let literal = entry.strip_suffix('*').unwrap_or(entry);
+                if literal.trim().is_empty()
+                    || literal.trim() != literal
+                    || literal.contains(['*', '?', '[', ']'])
+                    || literal.starts_with("refs/")
+                {
+                    return invalid(format!(
+                        "deploy.branches entry '{entry}' must be an exact branch name or a tag prefix ending in '*' such as 'v*'"
+                    ));
+                }
+                if self.enabled && self.after_check && !entry.ends_with('*') {
+                    match &push.branches {
+                        Some(push_branches) => {
+                            if !push_branches.contains(entry) {
+                                return invalid(format!(
+                                    "deploy.branches entry '{entry}' must also be in events.push.branches when deploy.afterCheck is true"
+                                ));
+                            }
+                        }
+                        None => {
+                            if let Some(prev) = first_non_tag_branch
+                                && prev != entry
+                            {
+                                return invalid(format!(
+                                    "deploy.branches lists multiple branches ('{prev}', '{entry}'); list them in events.push.branches when deploy.afterCheck is true"
+                                ));
+                            }
+                            first_non_tag_branch = Some(entry);
+                        }
+                    }
+                }
             }
         }
-        if self.enabled && self.after_check && !self.branches.is_empty() && !push.enabled {
+        let has_push_gated_refs = self.branches.as_ref().is_none_or(|b| !b.is_empty());
+        if self.enabled && self.after_check && has_push_gated_refs && !push.enabled {
             return invalid(
                 "events.push must be enabled when deploy.afterCheck is true".to_owned(),
             );
@@ -692,8 +745,16 @@ impl TriggerKind {
 pub struct TriggerContext {
     pub kind: TriggerKind,
     pub branch: String,
+    pub default_branch: Option<String>,
     pub is_draft: bool,
     pub changed_files: Option<Vec<String>>,
+}
+
+impl TriggerContext {
+    #[must_use]
+    pub fn effective_default_branch(&self) -> &str {
+        normalize_default_branch(self.default_branch.as_deref())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -788,7 +849,7 @@ impl CiConfig {
             if let Some(steps) = &push.steps {
                 validate_step_list("events.push.steps", steps)?;
             }
-            if push.enabled && push.branches.is_empty() {
+            if push.enabled && push.branches.as_ref().is_some_and(Vec::is_empty) {
                 return Err(ConfigError::Validation(
                     "events.push.branches must not be empty when push is enabled".to_owned(),
                 ));
@@ -799,10 +860,12 @@ impl CiConfig {
                 validate_step_list("events.schedule.steps", steps)?;
             }
             parse_cron_schedule(&schedule.cron)?;
-            if !is_valid_schedule_branch(&schedule.branch) {
+            if let Some(branch) = &schedule.branch
+                && !is_valid_schedule_branch(branch)
+            {
                 return Err(ConfigError::Validation(format!(
                     "events.schedule.branch '{}' is not a valid branch name",
-                    schedule.branch.escape_default()
+                    branch.escape_default()
                 )));
             }
         }
@@ -851,8 +914,10 @@ impl CiConfig {
 
     /// Returns the deploy block when a push to `ref_name` may run it.
     #[must_use]
-    pub fn deploy_for_ref(&self, ref_name: &str) -> Option<&DeployConfig> {
-        self.deploy.as_ref().filter(|d| d.allows_ref(ref_name))
+    pub fn deploy_for_ref(&self, ref_name: &str, default_branch: &str) -> Option<&DeployConfig> {
+        self.deploy
+            .as_ref()
+            .filter(|d| d.allows_ref(ref_name, default_branch))
     }
 
     pub fn ignores_changes(&self, changed_files: Option<&[String]>) -> Result<bool, ConfigError> {
@@ -882,8 +947,9 @@ impl CiConfig {
             ));
         }
 
+        let default_branch = ctx.effective_default_branch();
         let pending_deploy = if ctx.kind == TriggerKind::Push {
-            self.deploy_for_ref(&ctx.branch)
+            self.deploy_for_ref(&ctx.branch, default_branch)
                 .filter(|deploy| deploy.after_check)
                 .cloned()
         } else {
@@ -926,11 +992,19 @@ impl CiConfig {
                 }
                 let gates_tag_deploy =
                     ctx.branch.starts_with(TAG_REF_PREFIX) && pending_deploy.is_some();
-                if !gates_tag_deploy && !push_cfg.branches.iter().any(|b| b == &ctx.branch) {
-                    return Ok(EventResolution::Skip(format!(
-                        "branch '{}' is not in events.push.branches",
-                        ctx.branch
-                    )));
+                if !gates_tag_deploy && !push_cfg.matches_branch(&ctx.branch, default_branch) {
+                    let reason = match &push_cfg.branches {
+                        Some(branches) => format!(
+                            "branch '{}' is not in events.push.branches [{}]",
+                            ctx.branch,
+                            branches.join(", ")
+                        ),
+                        None => format!(
+                            "branch '{}' does not match default branch '{default_branch}'",
+                            ctx.branch
+                        ),
+                    };
+                    return Ok(EventResolution::Skip(reason));
                 }
                 (
                     push_cfg.steps.unwrap_or_else(|| self.steps.clone()),
@@ -1104,6 +1178,7 @@ mod tests {
         let docs_only = cfg.resolve(&TriggerContext {
             kind: TriggerKind::PullRequest,
             branch: "feat/docs".to_owned(),
+            default_branch: None,
             is_draft: false,
             changed_files: Some(vec!["README.md".to_owned(), "docs/guide.md".to_owned()]),
         })?;
@@ -1112,6 +1187,7 @@ mod tests {
         let code_change = cfg.resolve(&TriggerContext {
             kind: TriggerKind::PullRequest,
             branch: "feat/code".to_owned(),
+            default_branch: None,
             is_draft: false,
             changed_files: Some(vec!["README.md".to_owned(), "src/main.rs".to_owned()]),
         })?;
@@ -1120,6 +1196,7 @@ mod tests {
         let draft = cfg.resolve(&TriggerContext {
             kind: TriggerKind::PullRequest,
             branch: "feat/code".to_owned(),
+            default_branch: None,
             is_draft: true,
             changed_files: Some(vec!["src/main.rs".to_owned()]),
         })?;
@@ -1177,6 +1254,7 @@ mod tests {
         let pr_plan = match cfg.resolve(&TriggerContext {
             kind: TriggerKind::PullRequest,
             branch: "feat/a".to_owned(),
+            default_branch: None,
             is_draft: false,
             changed_files: None,
         })? {
@@ -1187,6 +1265,7 @@ mod tests {
         let push_plan = match cfg.resolve(&TriggerContext {
             kind: TriggerKind::Push,
             branch: "main".to_owned(),
+            default_branch: None,
             is_draft: false,
             changed_files: None,
         })? {
@@ -1207,6 +1286,7 @@ mod tests {
         let same_plan = match same_steps_cfg.resolve(&TriggerContext {
             kind: TriggerKind::Push,
             branch: "main".to_owned(),
+            default_branch: None,
             is_draft: false,
             changed_files: None,
         })? {
@@ -1245,6 +1325,7 @@ mod tests {
         let ctx = TriggerContext {
             kind: TriggerKind::Push,
             branch: "main".to_owned(),
+            default_branch: None,
             is_draft: false,
             changed_files: None,
         };
@@ -1436,6 +1517,7 @@ mod tests {
         let ctx = TriggerContext {
             kind: TriggerKind::PullRequest,
             branch: "feat/x".to_owned(),
+            default_branch: None,
             is_draft: false,
             changed_files: None,
         };
@@ -1558,20 +1640,23 @@ mod tests {
         let same = deploy(serde_json::json!({
             "steps": ["ship --tag"], "branches": ["v*"], "secrets": ["TOKEN"]
         }))?;
-        assert_eq!(same.check_policy(Some(&base), tag), Ok(()));
-        assert!(same.check_policy(None, tag).is_err());
-        assert!(same.check_policy(Some(&base), "refs/tags/x1").is_err());
+        assert_eq!(same.check_policy(Some(&base), tag, "main"), Ok(()));
+        assert!(same.check_policy(None, tag, "main").is_err());
+        assert!(
+            same.check_policy(Some(&base), "refs/tags/x1", "main")
+                .is_err()
+        );
 
         let extra_secret = deploy(serde_json::json!({
             "steps": ["ship"], "branches": ["v*"], "secrets": ["TOKEN", "PROD_TOKEN"]
         }))?;
-        assert!(extra_secret.check_policy(Some(&base), tag).is_err());
+        assert!(extra_secret.check_policy(Some(&base), tag, "main").is_err());
 
         let ungated = deploy(serde_json::json!({
             "steps": ["ship"], "branches": ["v*"], "afterCheck": false
         }))?;
-        assert!(ungated.check_policy(Some(&base), tag).is_err());
-        assert_eq!(ungated.check_policy(Some(&ungated), tag), Ok(()));
+        assert!(ungated.check_policy(Some(&base), tag, "main").is_err());
+        assert_eq!(ungated.check_policy(Some(&ungated), tag, "main"), Ok(()));
         Ok(())
     }
 
@@ -1582,15 +1667,100 @@ mod tests {
     }
 
     fn push_plan(cfg: &CiConfig, kind: TriggerKind, branch: &str) -> Option<Box<ResolvedPlan>> {
+        push_plan_for_default(cfg, kind, branch, None)
+    }
+
+    fn push_plan_for_default(
+        cfg: &CiConfig,
+        kind: TriggerKind,
+        branch: &str,
+        default_branch: Option<&str>,
+    ) -> Option<Box<ResolvedPlan>> {
         match cfg.resolve(&TriggerContext {
             kind,
             branch: branch.to_owned(),
+            default_branch: default_branch.map(str::to_owned),
             is_draft: false,
             changed_files: None,
         }) {
             Ok(EventResolution::Run(plan)) => Some(plan),
             _ => None,
         }
+    }
+
+    #[test]
+    fn omitted_branches_follow_repository_default_branch() -> Result<(), ConfigError> {
+        let cfg = CiConfig::parse_and_validate(
+            r#"{
+                "steps": ["cargo test"],
+                "events": {
+                    "schedule": { "cron": "0 3 * * *" }
+                },
+                "deploy": {
+                    "steps": ["ship"],
+                    "secrets": ["TOKEN"]
+                }
+            }"#,
+        )?;
+        assert_eq!(
+            cfg.events
+                .schedule
+                .as_ref()
+                .map(|s| s.effective_branch("master")),
+            Some("master")
+        );
+
+        // Omitted branch filters must stay absent in serialized JSON so older brokers decoding
+        // persisted `pending_deploy_json` or CLI payloads fall back to `#[serde(default)]`.
+        let serialized_cfg = serde_json::to_value(&cfg)?;
+        assert!(serialized_cfg["events"]["schedule"].get("branch").is_none());
+        assert!(serialized_cfg["deploy"].get("branches").is_none());
+        let serialized_push = serde_json::to_value(PushEventConfig::default())?;
+        assert!(serialized_push.get("branches").is_none());
+
+        let master_plan = push_plan_for_default(&cfg, TriggerKind::Push, "master", Some("master"));
+        assert!(
+            master_plan.is_some_and(|p| p.pending_deploy.is_some()),
+            "push to repo default branch 'master' should run and arm deploy"
+        );
+
+        let wrong_branch = cfg.resolve(&TriggerContext {
+            kind: TriggerKind::Push,
+            branch: "main".to_owned(),
+            default_branch: Some("master".to_owned()),
+            is_draft: false,
+            changed_files: None,
+        })?;
+        assert_eq!(
+            wrong_branch,
+            EventResolution::Skip(
+                "branch 'main' does not match default branch 'master'".to_owned()
+            )
+        );
+        assert!(cfg.deploy_for_ref("main", "master").is_none());
+        assert!(cfg.deploy_for_ref("refs/tags/v1", "master").is_none());
+        assert!(cfg.deploy_for_ref("master", "master").is_some());
+
+        let explicit_cfg = CiConfig::parse_and_validate(
+            r#"{
+                "steps": ["cargo test"],
+                "events": { "push": { "branches": ["main"] } }
+            }"#,
+        )?;
+        let skipped = explicit_cfg.resolve(&TriggerContext {
+            kind: TriggerKind::Push,
+            branch: "master".to_owned(),
+            default_branch: Some("master".to_owned()),
+            is_draft: false,
+            changed_files: None,
+        })?;
+        assert_eq!(
+            skipped,
+            EventResolution::Skip(
+                "branch 'master' is not in events.push.branches [main]".to_owned()
+            )
+        );
+        Ok(())
     }
 
     #[test]
@@ -1604,7 +1774,10 @@ mod tests {
         };
         assert!(deploy.enabled);
         assert!(deploy.after_check);
-        assert_eq!(deploy.branches, ["main"]);
+        assert_eq!(deploy.branches, None);
+        assert!(deploy.allows_ref("main", "main"));
+        assert!(deploy.allows_ref("master", "master"));
+        assert!(!deploy.allows_ref("main", "master"));
         assert_eq!(deploy.tier, JobTier::Light);
         assert_eq!(deploy.os, OsRequirement::Single(TargetOs::Any));
         assert_eq!(deploy.shell, ShellKind::Bash);
@@ -1635,7 +1808,7 @@ mod tests {
             json!({ "steps": ["x"], "branches": ["v*x"] }),
             json!({ "steps": ["x"], "branches": [""] }),
             json!({ "steps": ["x"], "branches": ["refs/heads/main"] }),
-            json!({ "steps": ["x"], "branches": ["release"] }),
+            json!({ "steps": ["x"], "branches": ["main", "release"] }),
             json!({ "steps": ["x"], "artifacts": { "paths": ["../out"] } }),
             json!({ "steps": ["x"], "env": { "GITHUB_TOKEN": "x" } }),
             json!({ "steps": ["x"], "secrets": ["lower"] }),
@@ -1647,7 +1820,15 @@ mod tests {
             assert!(deploy_config(bad.clone()).is_err(), "accepted {bad}");
         }
 
+        let explicit_mismatch = json!({
+            "steps": ["true"],
+            "events": { "push": { "branches": ["main"] } },
+            "deploy": { "steps": ["x"], "branches": ["release"] }
+        });
+        assert!(CiConfig::parse_and_validate(&explicit_mismatch.to_string()).is_err());
+
         assert!(deploy_config(json!({ "enabled": false })).is_ok());
+        assert!(deploy_config(json!({ "steps": ["x"], "branches": ["master", "v*"] })).is_ok());
         assert!(
             deploy_config(json!({ "steps": ["x"], "branches": ["release"], "afterCheck": false }))
                 .is_ok()
@@ -1658,6 +1839,12 @@ mod tests {
             "deploy": { "steps": ["x"] }
         });
         assert!(CiConfig::parse_and_validate(&push_disabled.to_string()).is_err());
+        let admin_only_deploy = json!({
+            "steps": ["true"],
+            "events": { "push": { "enabled": false } },
+            "deploy": { "steps": ["x"], "branches": [] }
+        });
+        assert!(CiConfig::parse_and_validate(&admin_only_deploy.to_string()).is_ok());
     }
 
     #[test]
@@ -1688,7 +1875,10 @@ mod tests {
         let tag = push_plan(&cfg, TriggerKind::Push, "refs/tags/v1.2.0");
         assert!(tag.is_some_and(|plan| plan.pending_deploy.is_some()));
         for denied in ["v1.2.0", "v*", "refs/tags/main", "refs/tags/nightly", "dev"] {
-            assert!(cfg.deploy_for_ref(denied).is_none(), "allowed {denied}");
+            assert!(
+                cfg.deploy_for_ref(denied, "main").is_none(),
+                "allowed {denied}"
+            );
             assert!(push_plan(&cfg, TriggerKind::Push, denied).is_none());
         }
 

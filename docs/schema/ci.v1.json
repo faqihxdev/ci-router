@@ -160,10 +160,10 @@
           }
         },
         "branches": {
-          "description": "Exact branch names, plus tag patterns ending in `*` such as `v*`. A pattern matches tags\nonly, never branches. Any ref other than the default branch must also be allowed by the\ndefault branch's `.ci.json`, may use only the secrets listed there, and cannot turn off its\n`afterCheck`. An empty list leaves only admin-triggered deploys.",
-          "type": "array",
-          "default": [
-            "main"
+          "description": "Exact branch names, plus tag patterns ending in `*` such as `v*`. Omit to deploy on\nthe repository's default branch. A pattern matches tags only, never branches. Any ref\nother than the default branch must also be allowed by the default branch's `.ci.json`,\nmay use only the secrets listed there, and cannot turn off its `afterCheck`. An empty\nlist leaves only admin-triggered deploys.",
+          "type": [
+            "array",
+            "null"
           ],
           "items": {
             "type": "string"
@@ -348,9 +348,10 @@
       "type": "object",
       "properties": {
         "branches": {
-          "type": "array",
-          "default": [
-            "main"
+          "description": "Branches that trigger push checks. Omit to match the repository's default branch.",
+          "type": [
+            "array",
+            "null"
           ],
           "items": {
             "type": "string"
@@ -387,8 +388,11 @@
       "type": "object",
       "properties": {
         "branch": {
-          "type": "string",
-          "default": "main"
+          "description": "Branch to run scheduled checks against. Omit to use the repository's default branch.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "cron": {
           "type": "string"
