@@ -271,7 +271,7 @@
   .skel-m-id { flex: 1; min-width: 0; display: grid; gap: 0.4375rem; }
   .skel-m-right { display: inline-flex; align-items: center; gap: 0.375rem; flex: none; }
   .skel-v-col { display: grid; gap: 0.375rem; min-width: 0; }
-  .skel-trace { width: 76px; height: 32px; flex: 0 1 auto; min-width: 0; opacity: .75; }
+  .skel-trace { width: 76px; height: 26px; flex: 0 1 auto; min-width: 0; opacity: .75; }
   .skel-trace line { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .skel-trace path { fill: none; stroke: color-mix(in oklab, var(--muted-foreground) 24%, transparent); stroke-width: 1.75; stroke-linecap: round; vector-effect: non-scaling-stroke; }
   .skel-meter { height: 7px; border-radius: 99px; margin-top: 0.5625rem; background: var(--skel-surface); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
@@ -1539,6 +1539,7 @@ function parseVitalGuard(w) {
     const p = (w.vitals?.memoryPressure || (reason.toLowerCase().includes("red") ? "red" : "yellow")).toLowerCase();
     const critical = p === "red";
     return {
+      code,
       slot: "ram",
       label: critical ? "critical" : "pressure",
       capPct: null,
@@ -1579,7 +1580,7 @@ function makeVital(name, withTrace) {
   const syncCapLine = () => {
     if (!capLine) return;
     const show = hasTrace && capY !== null;
-    capLine.hidden = !show;
+    setAttr(capLine, "hidden", show ? null : "");
     if (show) {
       capLine.setAttribute("y1", capY);
       capLine.setAttribute("y2", capY);
@@ -1854,7 +1855,7 @@ function makeMachine(first) {
         const label = vitalGuard.unknown
           ? `Disk unavailable${limit}`
           : typeof v.diskFreeGb === "number"
-            ? `${v.diskFreeGb < 10 ? v.diskFreeGb.toFixed(1) : Math.round(v.diskFreeGb)} GB${limit}`
+            ? `${trimNum(v.diskFreeGb, 1)} GB${limit}`
             : vitalGuard.full;
         facts.push(["disk", label, typeof v.diskFreeGb === "number" && v.diskFreeGb < 5 ? "bad" : "warn", vitalGuard.title, true]);
       } else if (typeof v.diskFreeGb === "number") {
@@ -1873,7 +1874,7 @@ function makeMachine(first) {
       } else if (v.thermalBand) {
         facts.push(["heat", sentence(v.thermalBand), { warm: "warn", hot: "bad", critical: "bad" }[v.thermalBand], "Temperature", false]);
       }
-      if (v.memoryPressure && v.memoryPressure !== "green" && vitalGuard?.slot !== "ram") {
+      if (v.memoryPressure && v.memoryPressure !== "green" && vitalGuard?.code !== "memory_pressure") {
         facts.push(["memory", v.memoryPressure === "red" ? "Critical" : "High", v.memoryPressure === "red" ? "bad" : "warn", "Memory pressure", false]);
       }
       if (vitalGuard?.slot === "fullscreen") {
