@@ -123,7 +123,7 @@ Workers create private workspaces and partition writable caches by repository an
 
 ## Dashboard and operations
 
-The broker serves the dashboard and streams changes over `/api/events`. Workers report state changes continuously and send detailed vitals while a client watches. Machine cards stay compact and align per row with slot pips and click-to-filter; running and queued jobs pin as expanded rows at the top of Runs, and failed, timed-out and cancelled history rows show step or summary detail inline. A Check Run links to `/runs/<id>` for live logs, step timings, artifacts and controls.
+The broker serves the dashboard and streams changes over `/api/events`. Workers report state changes continuously and send detailed vitals while a client watches. Machine cards stay compact and align per row with slot pips and click-to-filter. Running and queued jobs appear in a dedicated `Active` section above `Runs` (hiding when idle and staying visible across history filters), where queued runs explain concurrency holds or capable-machine blocks cleanly without repeating unrelated machine skips. `Runs` is a one-line history table whose `Steps` column uses compact rounded-square step pips (or a proportional strip above 8 steps) with an on-demand popover for step commands and full error or cancellation summaries. A Check Run links to `/runs/<id>` for live logs, step timings, full routing traces, artifacts and controls.
 
 The dashboard drains a busy worker before taking it out of rotation. It offers a bulk stop action when multiple jobs run on a worker. At phone widths, runs stack into compact cards and run details use separate log, step and detail views.
 

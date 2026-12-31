@@ -200,6 +200,45 @@ pub fn evaluate_routing(
             continue;
         }
 
+        // Check static capabilities before dynamic state when the worker has announced them,
+        // so an unrelated OS/tier/tool machine's CPU guard or offline state never masks why it cannot run the job.
+        if !worker.capabilities.allowed_tiers.is_empty() {
+            if !worker.capabilities.allowed_tiers.contains(&job.tier) {
+                evaluations.push(WorkerEligibility {
+                    worker_id: id.clone(),
+                    eligible: false,
+                    reason: format!("skipped: {:?} tier not allowed on this worker", job.tier)
+                        .to_lowercase(),
+                    priority_rank: Some(rank),
+                });
+                continue;
+            }
+
+            if !worker.capabilities.os.matches_requirement(&job.os) {
+                evaluations.push(WorkerEligibility {
+                    worker_id: id.clone(),
+                    eligible: false,
+                    reason: format!(
+                        "skipped: os {:?} does not match requirement",
+                        worker.capabilities.os
+                    )
+                    .to_lowercase(),
+                    priority_rank: Some(rank),
+                });
+                continue;
+            }
+
+            if let Some(missing) = missing_tool(&job.tools, &worker.capabilities.tools) {
+                evaluations.push(WorkerEligibility {
+                    worker_id: id.clone(),
+                    eligible: false,
+                    reason: format!("skipped: missing tool '{missing}'"),
+                    priority_rank: Some(rank),
+                });
+                continue;
+            }
+        }
+
         if !worker.connected || matches!(worker.guard_state, WorkerGuardState::Offline) {
             evaluations.push(WorkerEligibility {
                 worker_id: id.clone(),
@@ -242,36 +281,12 @@ pub fn evaluate_routing(
             WorkerGuardState::Ready => {}
         }
 
-        if !worker.capabilities.allowed_tiers.contains(&job.tier) {
+        if worker.capabilities.allowed_tiers.is_empty() {
             evaluations.push(WorkerEligibility {
                 worker_id: id.clone(),
                 eligible: false,
                 reason: format!("skipped: {:?} tier not allowed on this worker", job.tier)
                     .to_lowercase(),
-                priority_rank: Some(rank),
-            });
-            continue;
-        }
-
-        if !worker.capabilities.os.matches_requirement(&job.os) {
-            evaluations.push(WorkerEligibility {
-                worker_id: id.clone(),
-                eligible: false,
-                reason: format!(
-                    "skipped: os {:?} does not match requirement",
-                    worker.capabilities.os
-                )
-                .to_lowercase(),
-                priority_rank: Some(rank),
-            });
-            continue;
-        }
-
-        if let Some(missing) = missing_tool(&job.tools, &worker.capabilities.tools) {
-            evaluations.push(WorkerEligibility {
-                worker_id: id.clone(),
-                eligible: false,
-                reason: format!("skipped: missing tool '{missing}'"),
                 priority_rank: Some(rank),
             });
             continue;
@@ -508,6 +523,66 @@ mod tests {
                 .iter()
                 .any(|e| e.worker_id == "mac-1" && e.reason.contains("battery 28%"))
         );
+    }
+
+    #[test]
+    fn static_os_and_tier_mismatches_beat_dynamic_guards_and_offline() {
+        let workers = vec![
+            sample_worker(
+                "vps-1",
+                WorkerOs::Linux,
+                vec![JobTier::Light],
+                2,
+                0,
+                WorkerGuardState::PausedManual {
+                    reason: "maintenance".to_owned(),
+                },
+            ),
+            sample_worker(
+                "mac-1",
+                WorkerOs::Macos,
+                vec![JobTier::Light, JobTier::Heavy],
+                2,
+                1,
+                WorkerGuardState::Guarded {
+                    code: "cpu_busy".to_owned(),
+                    reason: "CPU 94% (max 85%)".to_owned(),
+                },
+            ),
+            sample_worker(
+                "win-1",
+                WorkerOs::Windows,
+                vec![JobTier::Light, JobTier::Heavy],
+                4,
+                1,
+                WorkerGuardState::Guarded {
+                    code: "cpu_busy".to_owned(),
+                    reason: "CPU 91% (max 85%)".to_owned(),
+                },
+            ),
+        ];
+
+        let decision = evaluate_routing(
+            &JobRequirements {
+                tier: JobTier::Heavy,
+                os: vec![TargetOs::Windows],
+                tools: vec![],
+                target_override: None,
+            },
+            &workers,
+            &PriorityOrder::default(),
+        );
+        assert_eq!(decision.selected_worker, None);
+        let reason_for = |id: &str| -> &str {
+            decision
+                .evaluations
+                .iter()
+                .find(|e| e.worker_id == id)
+                .map_or("", |e| e.reason.as_str())
+        };
+        assert!(reason_for("vps-1").starts_with("skipped: heavy tier not allowed"));
+        assert!(reason_for("mac-1").starts_with("skipped: os macos"));
+        assert!(reason_for("win-1").starts_with("guarded: CPU 91%"));
     }
 
     #[test]
