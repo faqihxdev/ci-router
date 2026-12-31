@@ -282,21 +282,40 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const snap = buildScenario(scenario);
-    const run = [...snap.runningRuns, ...snap.queuedRuns, ...snap.recentRuns].find((r) => r.id === id) || snap.recentRuns[0];
+    const run = id === "h-pass"
+      ? makeRun("h-pass", "acme/api", "completed", "success", { worker: "vps-1", summary: "all 4 steps passed" })
+      : ([...snap.runningRuns, ...snap.queuedRuns, ...snap.recentRuns].find((r) => r.id === id) || snap.recentRuns[0]);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({
       run,
       steps: run.steps.map((command, stepIndex) => ({
         stepIndex, command,
-        status: run.conclusion === "failure" && stepIndex === 2 ? "failed" : stepIndex < 2 ? "passed" : "pending",
-        exitCode: run.conclusion === "failure" && stepIndex === 2 ? 1 : stepIndex < 2 ? 0 : null,
-        durationMs: stepIndex <= 2 ? 15000 : null,
+        status: run.conclusion === "failure" && stepIndex === 2 ? "failed" : (run.conclusion === "success" || stepIndex < 2) ? "passed" : "pending",
+        exitCode: run.conclusion === "failure" && stepIndex === 2 ? 1 : (run.conclusion === "success" || stepIndex < 2) ? 0 : null,
+        durationMs: (run.conclusion === "success" || stepIndex <= 2) ? 15000 : null,
       })),
       artifacts: [],
     }));
     return;
   }
-  if (url.pathname.match(/^\/api\/runs\/[^/]+\/logs$/)) {
+  const logsMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/logs$/);
+  if (logsMatch) {
+    const id = decodeURIComponent(logsMatch[1]);
+    if (id === "h-pass") {
+      const lines = Array.from({ length: 120 }, (_, i) => ({
+        seq: i,
+        stepIndex: Math.min(3, Math.floor(i / 30)),
+        stream: "stdout",
+        text: `step output line ${i + 1}${i === 2 || i === 92 ? " (line 3 match)" : ""}`,
+      }));
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "x-total-log-lines": String(lines.length),
+        "x-has-earlier-logs": "false",
+      });
+      res.end(JSON.stringify(lines));
+      return;
+    }
     const ansi16 = Array.from({ length: 8 }, (_, i) => `\u001b[${30 + i}mS${i}\u001b[0m \u001b[${90 + i}mB${i}\u001b[0m`).join(" ");
     const lines = [
       { seq: 0, stepIndex: 0, stream: "system", text: "initializing checkout for acme/desktop" },
@@ -558,17 +577,23 @@ try {
   const pop30 = await evalJs(`(() => {
     const pop = document.getElementById('step-pop');
     const r = pop.getBoundingClientRect();
+    const rows = [...pop.querySelectorAll('.plist li')];
+    const hotH = Math.round(pop.querySelector('.plist li.hot').getBoundingClientRect().height);
+    const plainH = Math.round(rows.find((li) => !li.classList.contains('hot')).getBoundingClientRect().height);
     return {
       path: location.pathname,
       open: pop.matches(':popover-open') || pop.classList.contains('is-open'),
       text: pop.textContent,
       inBounds: r.left >= 0 && r.right <= document.documentElement.clientWidth + 1 && r.top >= 0 && r.bottom <= window.innerHeight + 1,
+      hotH,
+      plainH,
     };
   })()`);
   assert.equal(pop30.path, "/", "clicking step pips must not navigate away");
   assert.equal(pop30.open, true, "step popover must open on click");
   assert.ok(pop30.text.includes("earlier steps") && pop30.text.includes("step-18 --flag") && pop30.text.includes("later steps"), `unexpected popover text: ${pop30.text}`);
   assert.equal(pop30.inBounds, true, "step popover must fit inside viewport");
+  assert.ok(Math.abs(pop30.hotH - pop30.plainH) <= 2, `failed popover row height (${pop30.hotH}px) must match normal row (${pop30.plainH}px)`);
   await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(await evalJs(`document.getElementById('step-pop').matches(':popover-open') || document.getElementById('step-pop').classList.contains('is-open')`), false, "Escape must close step popover");
@@ -888,7 +913,49 @@ try {
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(await evalJs(`location.pathname + location.search`), "/?worker=mac-mini", "inline Back must preserve fleet filter query");
   await evalJs(`localStorage.removeItem('ci-router-theme')`);
-  pass("light/dark terminal themes, ANSI 16/256/truecolor contrast, inline Back, and edge-to-edge navbar divider");
+
+  // Combined ?q= and #L<n> deep link (Issue #8) scrolls to the selected line, and redundant "all N steps passed" summary stays hidden
+  await setViewport(1280, 760);
+  await goto("/runs/h-pass?q=line%203#L95");
+  for (let i = 0; i < 20; i += 1) {
+    if (await evalJs(`Boolean(document.querySelector('#view-run > .r-body .ln[data-n="95"].selected'))`)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  await new Promise((r) => setTimeout(r, 150));
+  const deepLink = await evalJs(`(() => {
+    const pane = document.querySelector('#view-run > .r-body .log-pane');
+    const target = pane.querySelector('.ln[data-n="95"]');
+    const pr = pane.getBoundingClientRect();
+    const tr = target.getBoundingClientRect();
+    const summaryEl = document.querySelector('#view-run > .r-head .r-title p');
+    return {
+      selected: target.classList.contains('selected'),
+      scrollTop: Math.round(pane.scrollTop),
+      inView: tr.top >= pr.top && tr.bottom <= pr.bottom,
+      marks: pane.querySelectorAll('mark').length,
+      summaryHidden: Boolean(summaryEl?.hidden),
+    };
+  })()`);
+  assert.equal(deepLink.selected, true, "deep link #L95 must select line 95");
+  assert.ok(deepLink.scrollTop > 0, `expected scrolled log pane for ?q= + #L95, got scrollTop=${deepLink.scrollTop}`);
+  assert.equal(deepLink.inView, true, "line 95 must be scrolled into the visible log pane when ?q= and #L95 are combined");
+  assert.ok(deepLink.marks >= 1, "search query marks must render alongside #L95");
+  assert.equal(deepLink.summaryHidden, true, 'redundant "all 4 steps passed" summary must stay hidden on run header');
+
+  // Non-redundant failure summary stays visible on run header
+  await goto("/runs/h-fail");
+  for (let i = 0; i < 20; i += 1) {
+    if (await evalJs(`Boolean(document.querySelector('#view-run > .r-head h1')?.textContent.includes('acme/desktop'))`)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const failSummary = await evalJs(`(() => {
+    const p = document.querySelector('#view-run > .r-head .r-title p');
+    return { hidden: Boolean(p?.hidden), text: p?.textContent || '' };
+  })()`);
+  assert.equal(failSummary.hidden, false, "informative failure summary must stay visible on run header");
+  assert.equal(failSummary.text, "step 3 failed with exit code 1");
+
+  pass("light/dark terminal themes, ANSI 16/256/truecolor contrast, inline Back, edge-to-edge divider, ?q=+#L deep link, and summary/popover fixes");
 
   assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join("; ")}`);
   console.log("==> UI verification passed (9/9 checks, 0 page errors)");

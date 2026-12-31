@@ -595,7 +595,7 @@
   .plist .pip { justify-self: center; }
   .plist .hot .mono { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
   .plist .wait-step { color: var(--muted-foreground); }
-  .plist .meta { color: var(--muted-foreground); white-space: nowrap; }
+  .plist .p-meta { color: var(--muted-foreground); white-space: nowrap; }
 
   .m-menu { position: relative; }
   .m-menu summary { list-style: none; }
@@ -2778,9 +2778,9 @@ function buildStepPopBody(run, info) {
     const isHot = s.kind === "now" || s.kind === "bad" || s.halted;
     const stateLabel = s.fold
       ? null
-      : s.kind === "now" ? h("span", { class: "meta" }, "Running")
-      : s.kind === "bad" ? h("span", { class: "meta" }, info.mode === "timed_out" ? "Timed out" : info.exit !== null ? `exit ${info.exit}` : "Failed")
-      : s.halted ? h("span", { class: "meta" }, "Stopped")
+      : s.kind === "now" ? h("span", { class: "p-meta" }, "Running")
+      : s.kind === "bad" ? h("span", { class: "p-meta" }, info.mode === "timed_out" ? "Timed out" : info.exit !== null ? `exit ${info.exit}` : "Failed")
+      : s.halted ? h("span", { class: "p-meta" }, "Stopped")
       : h("span", { class: "sr" }, s.ran ? "passed" : run.status === "running" ? "waiting" : "not run");
     return h("li", { class: isHot ? "hot" : s.ran ? null : "wait-step" },
       h("i", { class: `pip ${s.kind}`.trim(), "aria-hidden": "true" }),
@@ -3847,13 +3847,22 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
     setFollow(false);
     if (frame) { cancelAnimationFrame(frame); flush(); }
     const line = findLineByNum(n);
-    const target = lineEl(line) || pane.querySelector(`.ln[data-n="${n}"]`);
+    const resolveTarget = () => lineEl(line) || pane.querySelector(`.ln[data-n="${n}"]`);
+    let target = resolveTarget();
     if (!target || target.closest(".log-step")?.hidden || (stderrOnly && !target.classList.contains("stderr"))) return false;
-    if (needle && line?.chunk) decorateChunkAndNeighbors(line.chunk, needle);
+    if (needle && line?.chunk) {
+      decorateChunkAndNeighbors(line.chunk, needle);
+      target = resolveTarget();
+      if (!target) return false;
+    }
     revealUntil = performance.now() + 250;
     const top = scrollY;
     target.scrollIntoView({ block: "center" });
-    requestAnimationFrame(() => { target.scrollIntoView({ block: "center" }); scrollTo(0, top); });
+    requestAnimationFrame(() => {
+      const fresh = resolveTarget();
+      if (fresh) fresh.scrollIntoView({ block: "center" });
+      scrollTo(0, top);
+    });
     return true;
   }
 
@@ -5482,8 +5491,10 @@ function openRun(id) {
     setAttr(verdict, "data-tone", look.tone);
     setIcon(verdict, look.icon);
     setText(word, look.label);
-    summary.hidden = !run.summary;
-    setText(summary, run.summary);
+    const rawSummary = (run.summary || "").trim();
+    const showSummary = Boolean(rawSummary && !/^(?:all \d+ steps? passed|run timed out)$/i.test(rawSummary));
+    summary.hidden = !showSummary;
+    setText(summary, showSummary ? rawSummary : "");
     setText(document.querySelector("title"), `${look.label}: ${run.repoFullName}, CI Router`);
 
     const facts = [
