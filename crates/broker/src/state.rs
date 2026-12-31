@@ -1339,7 +1339,28 @@ impl BrokerState {
                 tools: stored.record.tools.clone(),
                 target_override: stored.record.target_override.clone(),
             };
-            let decision = evaluate_routing(&reqs, &eval_workers, &self.config.priority);
+            let mut decision = evaluate_routing(&reqs, &eval_workers, &self.config.priority);
+            if serial_blocked {
+                decision.selected_worker = None;
+                let hold = if is_deploy {
+                    "waiting for active deploy to finish".to_owned()
+                } else if let Some(pr) = stored.record.pr_number {
+                    format!("waiting for earlier PR #{pr} run to finish")
+                } else {
+                    let branch = stored
+                        .record
+                        .ref_name
+                        .strip_prefix("refs/heads/")
+                        .or_else(|| stored.record.ref_name.strip_prefix("refs/tags/"))
+                        .unwrap_or(&stored.record.ref_name);
+                    if branch.is_empty() {
+                        "waiting for earlier run to finish".to_owned()
+                    } else {
+                        format!("waiting for earlier {branch} run to finish")
+                    }
+                };
+                decision.hold_reason = Some(hold);
+            }
             let routing_changed = stored.record.routing.as_ref() != Some(&decision);
             stored.record.routing = Some(decision.clone());
 
