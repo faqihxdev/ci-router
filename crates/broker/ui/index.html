@@ -423,7 +423,8 @@
   .chip[data-guarded="true"] svg.icon { color: var(--c, var(--warning)); width: 14px; height: 14px; }
   .stale .meter i, .stale .trace { filter: grayscale(1); opacity: .7; }
 
-  .segs { display: flex; gap: 4px; min-width: 0; }
+  .segs { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+  .segs.dense, .segs.past-segs { gap: 2px; }
   .segs i { flex: 1; min-width: 1px; height: 6px; border-radius: 99px; background: var(--track); box-shadow: inset 0 0 0 1px var(--control-border); }
   .segs i.done, .segs i.now { background: var(--primary); box-shadow: none; }
   .segs i.now { animation: breathe 2s ease-in-out infinite; }
@@ -496,7 +497,7 @@
   .tag { flex: none; padding: 0 0.4375rem; border-radius: 99px; font-size: 0.75rem; line-height: 1.4; color: var(--on-tint); box-shadow: inset 0 0 0 1px var(--border); white-space: nowrap; }
   .tag[data-tone="run"] { color: color-mix(in oklab, var(--primary-text) 85%, var(--foreground)); background: color-mix(in oklab, var(--primary) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 35%, transparent); }
   .mpill {
-    display: inline-flex; align-items: center; gap: 0.4375rem; max-width: 100%;
+    display: inline-flex; align-items: center; gap: 0.4375rem; max-width: 100%; min-width: 0; overflow: hidden;
     min-height: 1.75rem; padding: 0.125rem 0.6875rem 0.125rem 0.5625rem;
     border: 1px solid var(--control-border); border-radius: var(--r-4xl);
     background: var(--card); color: var(--foreground); font-weight: 500; white-space: nowrap; cursor: pointer;
@@ -504,7 +505,7 @@
   .mpill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--c, var(--primary-text)); }
   .mpill:hover { background: color-mix(in oklab, var(--card), var(--foreground) 6%); }
   .mpill:focus-visible { border-radius: var(--r-4xl); }
-  .mlink { all: unset; cursor: pointer; white-space: nowrap; max-width: 100%; }
+  .mlink { all: unset; display: inline-flex; align-items: center; cursor: pointer; white-space: nowrap; max-width: 100%; min-width: 0; overflow: hidden; }
   .mlink:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--r-sm); }
   .verdict { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 500; white-space: nowrap; vertical-align: middle; line-height: 1.25; }
   .verdict svg.icon { color: var(--c); }
@@ -517,9 +518,10 @@
   .run-sub .route { grid-column: 1 / -1; }
   .tr.running .acts .btn:not(.stop):not(.quiet-stop):not(.main) { background: var(--card); border-color: var(--control-border); color: var(--foreground); }
   .tr.running .acts .btn:not(.stop):not(.quiet-stop):not(.main):hover:not(:disabled) { background: color-mix(in oklab, var(--card), var(--foreground) 6%); }
-  .hist-sub .hist-cmd { grid-column: 2 / -1; display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; font-size: 0.8125rem; }
-  .hist-sub .hist-cmd .cmdline { color: var(--on-tint); }
-  .hist-sub .hist-meta { flex: none; color: var(--muted-foreground); font-size: 0.8125rem; white-space: nowrap; }
+  .hist-sub .hist-cmd { grid-column: 2 / -1; display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; overflow: hidden; font-size: 0.8125rem; }
+  .hist-sub .hist-cmd .cmdline { flex: 0 1 auto; min-width: 0; color: var(--on-tint); }
+  .hist-sub .hist-meta { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 0.8125rem; }
+  .hist-sub .hist-meta[data-short="true"] { flex: none; max-width: none; }
   .hist-sub .hist-note { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 0.8125rem; }
   .more { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.75rem; padding: 0.875rem 1.25rem; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 0.8125rem; }
   .more .err-text { color: var(--destructive-text); font-weight: 500; }
@@ -772,8 +774,9 @@
     .run-sub .route { flex: 1 0 100%; order: 3; }
     .run-sub .acts { flex: 1 0 100%; justify-content: flex-start; order: 4; }
     .hist-sub .segs.past-segs { flex: 1 0 100%; max-width: 12rem; }
-    .hist-sub .hist-cmd { flex: 1 0 100%; min-width: 0; }
-    .hist-sub .hist-note { flex: 1 0 100%; white-space: normal; }
+    .hist-sub .hist-cmd { flex: 1 0 100%; flex-wrap: wrap; row-gap: 0.125rem; min-width: 0; overflow: visible; }
+    .hist-sub .hist-meta { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+    .hist-sub .hist-note { flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; }
     .r-title h1 { font-size: 1.375rem; }
     .run-tabs { display: flex; }
     .run-tabs button { flex: 1; min-width: 0; }
@@ -1261,7 +1264,7 @@ async function perform(button, work, done) {
 }
 
 /** A button that asks first. The safe choice comes last, where the trigger was, and takes focus, so a double click or double Enter never confirms. */
-function confirmButton({ label, ask, yes, no, cls = "quiet", yesCls = "stop", onToggle, work, done }) {
+function confirmButton({ label, ask, yes, no, cls = "quiet", yesCls = "stop", onToggle, fallbackFocus, work, done }) {
   let timer = 0;
   let openState = false;
   const sm = cls.split(/\s+/).includes("sm") ? " sm" : "";
@@ -1302,8 +1305,11 @@ function confirmButton({ label, ask, yes, no, cls = "quiet", yesCls = "stop", on
     enable(on, disabledTip) {
       trigger.disabled = !on;
       setAttr(trigger, "title", !on && disabledTip ? disabledTip : null);
-      if (!on && openState) close(false);
-      else if (openState) {
+      if (!on && openState) {
+        const hadFocus = root.contains(document.activeElement);
+        close(false);
+        if (hadFocus) fallbackFocus?.();
+      } else if (openState) {
         const askText = typeof ask === "function" ? ask() : ask;
         setText(question, askText);
         setText(go, typeof yes === "function" ? yes() : yes);
@@ -1353,6 +1359,7 @@ function putWorker(worker) {
   const id = worker.capabilities.id;
   store.workers.set(id, worker);
   for (const job of worker.activeRuns || []) {
+    if (!job.currentStep) continue;
     lastActiveStep.delete(job.runId);
     lastActiveStep.set(job.runId, {
       stepIndex: job.stepIndex,
@@ -1747,6 +1754,7 @@ function makeMachine(first) {
   const id = first.capabilities.id;
   const nameBtn = h("button", { type: "button", class: "m-filter-btn", on: { click(event) {
     event.stopPropagation();
+    if (dismissedMenuAt) { dismissedMenuAt = 0; return; }
     toggleWorkerFilter(id);
   } } });
   const name = h("h2", { id: `m-${id}` }, nameBtn);
@@ -1812,6 +1820,7 @@ function makeMachine(first) {
     class: "machine",
     "aria-labelledby": `m-${id}`,
     on: { click(event) {
+      if (dismissedMenuAt) { dismissedMenuAt = 0; return; }
       if (event.target.closest("details.m-menu, button, a") || getSelection().toString()) return;
       toggleWorkerFilter(id);
     } },
@@ -2234,6 +2243,7 @@ function parseHistoryDetail(run) {
   const steps = Array.isArray(run.steps) ? run.steps : [];
   const raw = (run.summary || "").trim();
   const seen = lastActiveStep.get(run.id);
+  const seenStep = seen && seen.currentStep ? seen : null;
 
   if (c === "failure") {
     const m = raw.match(/^step\s+(\d+)\s+failed(?:\s+with\s+exit\s+code\s+(-?\d+))?/i);
@@ -2245,17 +2255,19 @@ function parseHistoryDetail(run) {
         tone: "bad",
         cmd: `${idx + 1}/${steps.length}: ${steps[idx]}`,
         meta: m[2] !== undefined ? `exit ${m[2]}` : "",
+        shortMeta: m[2] !== undefined,
         title: m[2] !== undefined ? `Step ${idx + 1} of ${steps.length} (exit ${m[2]}): ${steps[idx]}` : `Step ${idx + 1} of ${steps.length}: ${steps[idx]}`,
       };
     }
-    if (seen && steps.length) {
-      const idx = Math.min(Math.max(seen.stepIndex || 0, 0), steps.length - 1);
+    if (seenStep && steps.length) {
+      const idx = Math.min(Math.max(seenStep.stepIndex || 0, 0), steps.length - 1);
       return {
         total: steps.length,
         stopIdx: idx,
         tone: "bad",
         cmd: `${idx + 1}/${steps.length}: ${steps[idx]}`,
         meta: raw ? sentence(raw) : "",
+        shortMeta: false,
         title: raw ? `${steps[idx]} (${raw})` : steps[idx],
       };
     }
@@ -2263,14 +2275,15 @@ function parseHistoryDetail(run) {
   }
 
   if (c === "timed_out") {
-    if (seen && steps.length) {
-      const idx = Math.min(Math.max(seen.stepIndex || 0, 0), steps.length - 1);
+    if (seenStep && steps.length) {
+      const idx = Math.min(Math.max(seenStep.stepIndex || 0, 0), steps.length - 1);
       return {
         total: steps.length,
         stopIdx: idx,
         tone: "bad",
         cmd: `${idx + 1}/${steps.length}: ${steps[idx]}`,
         meta: raw ? sentence(raw) : "",
+        shortMeta: false,
         title: raw ? `${steps[idx]} (${raw})` : steps[idx],
       };
     }
@@ -2280,14 +2293,15 @@ function parseHistoryDetail(run) {
   // Cancelled
   const cleaned = raw.replace(/^cancelled:\s*/i, "").trim();
   const note = cleaned && cleaned.toLowerCase() !== "cancelled" ? sentence(cleaned) : "";
-  if (seen && steps.length) {
-    const idx = Math.min(Math.max(seen.stepIndex || 0, 0), steps.length - 1);
+  if (seenStep && steps.length) {
+    const idx = Math.min(Math.max(seenStep.stepIndex || 0, 0), steps.length - 1);
     return {
       total: steps.length,
       stopIdx: idx,
       tone: "cancel",
       cmd: `${idx + 1}/${steps.length}: ${steps[idx]}`,
       meta: note,
+      shortMeta: false,
       title: note ? `${steps[idx]} (${note})` : steps[idx],
     };
   }
@@ -2314,9 +2328,11 @@ function makeRunRow(first) {
     event.stopPropagation();
     if (currentWorkerId) toggleWorkerFilter(currentWorkerId);
   };
-  const machPill = h("button", { type: "button", class: "mpill", "data-tone": "run", hidden: true, on: { click: onWorkerClick } });
-  const machLink = h("button", { type: "button", class: "mlink clip", hidden: true, on: { click: onWorkerClick } });
-  const machDim = h("span", { class: "dim", hidden: true });
+  const machPillText = h("span", { class: "clip" });
+  const machPill = h("button", { type: "button", class: "mpill", "data-tone": "run", hidden: true, on: { click: onWorkerClick } }, machPillText);
+  const machLinkText = h("span", { class: "clip" });
+  const machLink = h("button", { type: "button", class: "mlink", hidden: true, on: { click: onWorkerClick } }, machLinkText);
+  const machDim = h("span", { class: "dim clip", hidden: true });
   const took = h("time");
   const when = h("time", { class: "dim" });
 
@@ -2342,13 +2358,16 @@ function makeRunRow(first) {
     github.root.hidden = !isQueued || !fb.showButton || confirmingCancel;
     cancel.root.hidden = !(isRunning || isQueued) || confirmingGithub;
   };
+  const focusRowLink = () => link.focus({ preventScroll: true });
   const github = githubButton(first.id, {
     cls: "sm quiet",
     onToggle(open) { confirmingGithub = open; syncActions(); },
+    fallbackFocus: focusRowLink,
   });
   const cancel = cancelRunButton(first.id, () => latestRun.status === "running", {
     cls: "sm quiet",
     onToggle(open) { confirmingCancel = open; syncActions(); },
+    fallbackFocus: focusRowLink,
   });
   const acts = h("div", { class: "acts" }, tailLink, github.root, cancel.root);
   const liveSub = h("div", { class: "run-sub", hidden: true }, runSegs, runCmd, queueLead, queueNote, acts, route.node);
@@ -2417,14 +2436,14 @@ function makeRunRow(first) {
         machPill.hidden = false;
         machLink.hidden = true;
         machDim.hidden = true;
-        setText(machPill, wTitle);
+        setText(machPillText, wTitle);
         setAttr(machPill, "title", filters.worker === run.assignedWorker ? `Showing runs on ${wTitle} (click to show all)` : `Show only runs on ${wTitle}`);
       } else if (!isLive && run.assignedWorker) {
         const wTitle = workerName(run.assignedWorker);
         machPill.hidden = true;
         machLink.hidden = false;
         machDim.hidden = true;
-        setText(machLink, wTitle);
+        setText(machLinkText, wTitle);
         setAttr(machLink, "title", filters.worker === run.assignedWorker ? `Showing runs on ${wTitle} (click to show all)` : `Show only runs on ${wTitle}`);
       } else {
         machPill.hidden = true;
@@ -2463,6 +2482,7 @@ function makeRunRow(first) {
         queueNote.hidden = true;
         route.node.hidden = true;
         delete fbFill.dataset.fbStart;
+        runSegs.classList.toggle("dense", total > 16);
         if (runSegs.children.length !== total) runSegs.replaceChildren(...Array.from({ length: total }, () => h("i")));
         [...runSegs.children].forEach((seg, i) => setAttr(seg, "class", i < current ? "done" : i === current ? "now" : null));
         const text = stepCmd ? `${current + 1}/${total}: ${stepCmd}` : "Checkout";
@@ -2536,6 +2556,8 @@ function makeRunRow(first) {
           setAttr(histCmd, "title", detail.title);
           histMeta.hidden = !detail.meta;
           setText(histMeta, detail.meta ? `· ${detail.meta}` : "");
+          setAttr(histMeta, "title", detail.meta || null);
+          setAttr(histMeta, "data-short", detail.shortMeta ? "true" : null);
         } else {
           setText(histNote, detail.note);
           setAttr(histNote, "title", detail.note);
@@ -4995,10 +5017,17 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   navigate(link.getAttribute("href"));
 });
+let dismissedMenuAt = 0;
 document.addEventListener("pointerdown", (event) => {
   document.querySelectorAll("details.m-menu[open], details.log-menu[open]").forEach((menu) => {
-    if (!menu.contains(event.target)) menu.open = false;
+    if (!menu.contains(event.target)) {
+      menu.open = false;
+      if (menu.classList.contains("m-menu")) dismissedMenuAt = performance.now();
+    }
   });
+});
+document.addEventListener("click", () => {
+  if (dismissedMenuAt) dismissedMenuAt = 0;
 });
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
