@@ -118,21 +118,22 @@
     --term-skel-hi: oklch(0.145 0 0 / 13%);
     --term-skel-gutter: oklch(0.145 0 0 / 5%);
     --term-skel-head-fg: var(--muted-foreground);
+    --term-dim: 0.88;
     --ansi-0: oklch(0.205 0 0);
-    --ansi-1: oklch(0.485 0.205 25);
-    --ansi-2: oklch(0.45 0.145 150);
-    --ansi-3: oklch(0.475 0.14 62);
-    --ansi-4: oklch(0.47 0.21 262);
-    --ansi-5: oklch(0.47 0.20 322);
-    --ansi-6: oklch(0.45 0.125 212);
+    --ansi-1: oklch(0.47 0.205 25);
+    --ansi-2: oklch(0.425 0.145 150);
+    --ansi-3: oklch(0.45 0.14 62);
+    --ansi-4: oklch(0.45 0.21 262);
+    --ansi-5: oklch(0.45 0.20 322);
+    --ansi-6: oklch(0.425 0.125 212);
     --ansi-7: oklch(0.36 0 0);
-    --ansi-8: oklch(0.46 0 0);
-    --ansi-9: oklch(0.515 0.215 24);
-    --ansi-10: oklch(0.475 0.155 150);
-    --ansi-11: oklch(0.495 0.15 66);
-    --ansi-12: oklch(0.51 0.22 260);
-    --ansi-13: oklch(0.50 0.21 322);
-    --ansi-14: oklch(0.475 0.13 210);
+    --ansi-8: oklch(0.44 0 0);
+    --ansi-9: oklch(0.47 0.215 24);
+    --ansi-10: oklch(0.415 0.155 150);
+    --ansi-11: oklch(0.435 0.15 66);
+    --ansi-12: oklch(0.45 0.22 260);
+    --ansi-13: oklch(0.445 0.21 322);
+    --ansi-14: oklch(0.415 0.13 210);
     --ansi-15: oklch(0.145 0 0);
 
     --r-sm: calc(var(--radius) * .6);
@@ -218,6 +219,7 @@
     --term-skel-hi: oklch(1 0 0 / 15%);
     --term-skel-gutter: oklch(1 0 0 / 5.5%);
     --term-skel-head-fg: oklch(0.76 0 0);
+    --term-dim: 0.84;
     --ansi-0: oklch(0.70 0 0);
     --ansi-1: oklch(0.73 0.19 22.216);
     --ansi-2: oklch(0.765 0.177 163.223);
@@ -860,7 +862,7 @@
     animation-delay: var(--skel-delay, 0ms);
   }
   .log-skel-bar.indent { margin-left: 1.25rem; }
-  .f1 { font-weight: 700; } .f2 { opacity: .84; } .f3 { font-style: italic; } .f4 { text-decoration: underline; }
+  .f1 { font-weight: 700; } .f2 { opacity: var(--term-dim); } .f3 { font-style: italic; } .f4 { text-decoration: underline; }
   .c0 { color: var(--ansi-0); } .c1 { color: var(--ansi-1); } .c2 { color: var(--ansi-2); } .c3 { color: var(--ansi-3); }
   .c4 { color: var(--ansi-4); } .c5 { color: var(--ansi-5); } .c6 { color: var(--ansi-6); } .c7 { color: var(--ansi-7); }
   .c8 { color: var(--ansi-8); } .c9 { color: var(--ansi-9); } .c10 { color: var(--ansi-10); } .c11 { color: var(--ansi-11); }
@@ -3443,7 +3445,7 @@ const rgbLum = (r, g, b) => 0.2126 * srgbLin(r) + 0.7152 * srgbLin(g) + 0.0722 *
 const contrastRatio = (l1, l2) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 const TERM_LUM_LIGHT = 0.955;
 const TERM_LUM_DARK = 0.014;
-const ANSI_MIN_CONTRAST = 4.5;
+const ANSI_MIN_CONTRAST = 5.6;
 
 function fitLightRgb(r, g, b) {
   if (contrastRatio(TERM_LUM_LIGHT, rgbLum(r, g, b)) >= ANSI_MIN_CONTRAST) return `rgb(${r} ${g} ${b})`;
@@ -5457,14 +5459,19 @@ function openRun(id) {
   }
 
   function draw() {
+    const keepBackFocus = !runSkel.hidden && runSkel.contains(document.activeElement) && Boolean(document.activeElement?.closest?.("[data-back]"));
     runSkel.hidden = Boolean(run || initError);
     errPanel.hidden = Boolean(run || !initError);
     for (const part of [headerEl, meta, runTabs, body]) part.hidden = !run;
     if (!run) {
       detailErrBar.hidden = true;
-      if (initError) setText(document.querySelector("title"), "CI Router");
+      if (initError) {
+        setText(document.querySelector("title"), "CI Router");
+        if (keepBackFocus) errPanel.querySelector("a[data-route]")?.focus({ preventScroll: true });
+      }
       return;
     }
+    if (keepBackFocus) backLink.focus({ preventScroll: true });
     detailErrBar.hidden = !detailError;
     if (detailError) {
       setText(detailErrText, `Could not load step status or artifacts: ${detailError}`);

@@ -301,7 +301,7 @@ const server = http.createServer(async (req, res) => {
     const lines = [
       { seq: 0, stepIndex: 0, stream: "system", text: "initializing checkout for acme/desktop" },
       { seq: 1, stepIndex: 2, stream: "stdout", text: `ansi16: ${ansi16}` },
-      { seq: 2, stepIndex: 2, stream: "stdout", text: "ansi256: \u001b[38;5;226mYELLOW256\u001b[0m \u001b[38;5;255mWHITE256\u001b[0m \u001b[38;2;255;250;120mBRIGHTRGB\u001b[0m \u001b[38;2;15;15;60mDARKRGB\u001b[0m" },
+      { seq: 2, stepIndex: 2, stream: "stdout", text: "ansi256: \u001b[38;5;226mYELLOW256\u001b[0m \u001b[38;5;255mWHITE256\u001b[0m \u001b[38;2;255;250;120mBRIGHTRGB\u001b[0m \u001b[38;2;15;15;60mDARKRGB\u001b[0m \u001b[2;96mDIMCYAN\u001b[0m" },
       { seq: 3, stepIndex: 2, stream: "stderr", text: "npm warn deprecated glob@7.2.3" },
       { seq: 4, stepIndex: 2, stream: "stderr", text: "AssertionError: expected 200 to equal 500" },
     ];
@@ -795,22 +795,28 @@ try {
 
   const measureTerminalTheme = async () => evalJs(`(() => {
     const parseColor = (css) => {
-      const m = css.match(/rgba?\\(([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)/);
-      if (m) return [+m[1], +m[2], +m[3]];
+      const m = css.match(/rgba?\\(([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)(?:[,\\s/]+([\\d.]+))?/);
+      if (m) return [+m[1], +m[2], +m[3], m[4] !== undefined ? +m[4] : 1];
       const c = document.createElement('canvas');
       c.width = c.height = 1;
       const ctx = c.getContext('2d');
       ctx.fillStyle = css;
       ctx.fillRect(0, 0, 1, 1);
       const d = ctx.getImageData(0, 0, 1, 1).data;
-      return [d[0], d[1], d[2]];
+      return [d[0], d[1], d[2], d[3] / 255];
     };
+    const composite = (fg, bg, alpha) => [
+      fg[0] * alpha + bg[0] * (1 - alpha),
+      fg[1] * alpha + bg[1] * (1 - alpha),
+      fg[2] * alpha + bg[2] * (1 - alpha),
+    ];
     const lin = (v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
     const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
     const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     const pane = document.querySelector('#view-run > .r-body .log-pane');
     const paneStyle = getComputedStyle(pane);
-    const bgLum = lum(parseColor(paneStyle.backgroundColor));
+    const paneBg = parseColor(paneStyle.backgroundColor);
+    const bgLum = lum(paneBg);
     const head = document.querySelector('#view-run > .r-body .log-step > h3');
     const fail = document.querySelector('#view-run > .r-body .fail-strip');
     if (!head || !fail) throw new Error('missing log elements: ' + JSON.stringify({ path: location.pathname, runHidden: document.getElementById('view-run')?.hidden, paneHtml: pane?.innerHTML?.slice(0, 200) }));
@@ -819,8 +825,14 @@ try {
     const spans = [...pane.querySelectorAll('span[class*="c"], span.ac')];
     const failures = [];
     for (const s of spans) {
-      const fgLum = lum(parseColor(getComputedStyle(s).color));
-      const cr = ratio(bgLum, fgLum);
+      const row = s.closest('.ln');
+      const rowBgRgba = row ? parseColor(getComputedStyle(row).backgroundColor) : [0, 0, 0, 0];
+      const effBg = rowBgRgba[3] > 0 ? composite(rowBgRgba, paneBg, rowBgRgba[3]) : paneBg;
+      const st = getComputedStyle(s);
+      const op = Number(st.opacity) || 1;
+      const fgRgba = parseColor(st.color);
+      const effFg = op < 1 ? composite(fgRgba, effBg, op) : fgRgba;
+      const cr = ratio(lum(effBg), lum(effFg));
       if (cr < 4.5) failures.push({ cls: s.className, text: s.textContent, cr: Number(cr.toFixed(2)) });
     }
     const bar = document.querySelector('header.bar').getBoundingClientRect();
@@ -839,13 +851,14 @@ try {
     };
   })()`);
 
+  await evalJs(`document.querySelector('#view-run > .r-body .ln[data-n="3"]')?.classList.add('selected')`);
   const lightTerm = await measureTerminalTheme();
   assert.equal(lightTerm.theme, "light");
   assert.equal(lightTerm.colorScheme, "light", "light mode terminal must inherit light color-scheme");
   assert.ok(lightTerm.bgLum > 0.85, `expected light log pane bg, got lum=${lightTerm.bgLum}`);
   assert.ok(lightTerm.headBgLum > 0.75, `expected light step header bg, got lum=${lightTerm.headBgLum}`);
   assert.ok(lightTerm.failBgLum > 0.70, `expected light fail strip bg, got lum=${lightTerm.failBgLum}`);
-  assert.equal(lightTerm.spanCount, 20, "expected 16 ANSI + 4 256/truecolor spans");
+  assert.equal(lightTerm.spanCount, 21, "expected 16 ANSI + 4 256/truecolor + 1 dimmed cyan span");
   assert.deepEqual(lightTerm.failures, [], `light mode ANSI contrast < 4.5: ${JSON.stringify(lightTerm.failures)}`);
   assert.ok(Math.abs(lightTerm.barRightGap) <= 1, `navbar divider must reach right edge with no reserved gutter, gap=${lightTerm.barRightGap}`);
   assert.equal(lightTerm.backInline, true, "Back button must sit inline to the left of the repo heading");
