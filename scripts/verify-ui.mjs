@@ -95,6 +95,7 @@ function makeRun(id, repoFullName, status, conclusion, opts = {}) {
     tier: opts.tier || "light",
     isDeploy: Boolean(opts.isDeploy),
     osRequirement: opts.os || ["any"],
+    concurrencyGroup: opts.concurrencyGroup || `${repoFullName}:${opts.ref || "refs/heads/main"}`,
     steps: opts.steps || STEPS4,
     status,
     conclusion,
@@ -158,9 +159,35 @@ function buildScenario(name) {
       ],
     },
   });
+  const qHold = makeRun("q-hold", "acme/win-app", "queued", null, {
+    ref: "refs/heads/master", tier: "heavy", os: ["windows"], createdOffset: -54000, startedOffset: null,
+    routing: {
+      selectedWorker: null,
+      holdReason: "waiting for earlier master run to finish",
+      evaluations: [
+        { workerId: "mac-mini", eligible: false, reason: "skipped: os macos does not match requirement" },
+        { workerId: "win-pc", eligible: true, reason: "ready (1/4 slots)" },
+        { workerId: "vps-1", eligible: false, reason: "skipped: heavy tier not allowed" },
+      ],
+    },
+  });
+  const qWinOnly = makeRun("q-win", "acme/win-pr", "queued", null, {
+    pr: 44, ref: "refs/heads/fix/tray", tier: "heavy", os: ["windows"], createdOffset: -45000, startedOffset: null,
+    routing: {
+      selectedWorker: null,
+      evaluations: [
+        // Simulate an older broker snapshot where an unrelated macOS worker reported a CPU guard.
+        { workerId: "mac-mini", eligible: false, reason: "guarded: CPU 94% (max 85%)" },
+        { workerId: "win-pc", eligible: false, reason: "busy: 1/1 heavy slots" },
+        { workerId: "vps-1", eligible: false, reason: "skipped: heavy tier not allowed" },
+      ],
+    },
+  });
 
   const hist = [
     makeRun("h-fail", "acme/desktop", "completed", "failure", { worker: "mac-mini", pr: 210, ref: "refs/heads/fix/build", createdOffset: -1800000, startedOffset: -1800000, finishedOffset: -1700000, summary: "step 3 failed with exit code 1" }),
+    makeRun("h-win-exit", "acme/win-crash", "completed", "failure", { worker: "win-pc", steps: Array.from({ length: 8 }, (_, i) => `step-${i + 1}`), createdOffset: -2100000, startedOffset: -2100000, finishedOffset: -2050000, summary: "step 7 failed with exit code -1073741819" }),
+    makeRun("h-cached", "acme/api", "completed", "success", { worker: null, createdOffset: -2200000, startedOffset: null, finishedOffset: -2200000, summary: "Skipped via tested-tree cache; identical tree abc1234 already passed on PR run 42" }),
     makeRun("h-30", "acme/big-pipeline", "completed", "failure", { worker: "win-pc", steps: STEPS30, createdOffset: -2400000, startedOffset: -2400000, finishedOffset: -2300000, summary: "step 18 failed with exit code 2" }),
     makeRun("h-cancel", "acme/api", "completed", "cancelled", { worker: "vps-1", createdOffset: -3000000, startedOffset: -3000000, finishedOffset: -2960000, summary: "cancelled: Superseded by newer commit" }),
     makeRun("h-gh", "acme/web", "completed", "dispatched_github", { worker: null, pr: 338, ref: "refs/heads/fix/safari", createdOffset: -3600000, startedOffset: null, finishedOffset: -3500000 }),
@@ -189,7 +216,7 @@ function buildScenario(name) {
       ], [48, 72, 88, 92]),
     ],
     runningRuns: [rWin, rMac, rChk, rChkCancel],
-    queuedRuns: [q1],
+    queuedRuns: [q1, qHold, qWinOnly],
     recentRuns: hist,
     totalCompletedRuns: name === "paged" ? 80 : hist.length,
   };
@@ -229,7 +256,7 @@ const server = http.createServer(async (req, res) => {
     const worker = url.searchParams.get("worker") || "";
     const limit = Number(url.searchParams.get("limit") || 40);
     const offset = Number(url.searchParams.get("offset") || 0);
-    // Mirror store.rs SQL filtering: default omits queued; worker filters assigned_worker.
+    // Mirror store.rs SQL filtering: default returns running before completed and omits queued.
     let pool = status === "queued" ? [...snap.queuedRuns] : [...snap.runningRuns, ...snap.recentRuns];
     if (status === "running") pool = pool.filter((r) => r.status === "running");
     else if (status && status !== "queued") pool = pool.filter((r) => r.status === "completed" && r.conclusion === status);
@@ -357,7 +384,7 @@ try {
 
   const pass = (label) => console.log(`  ok  ${label}`);
 
-  // 1. Skeleton parity & boot layout
+  // 1. Skeleton parity, 7-column header, and idle Active hiding
   scenario = "idle";
   await setViewport(1280);
   let releaseSnap;
@@ -366,20 +393,28 @@ try {
   const skel = await evalJs(`({
     visible: !document.getElementById('loading-skel').hidden,
     heights: [...document.querySelectorAll('#loading-skel .skel-card')].map(c => Math.round(c.getBoundingClientRect().height)),
+    cols: [...document.querySelectorAll('#loading-skel .tr.th > span')].map(s => s.textContent),
     rows: document.querySelectorAll('#loading-skel .skel-row').length,
+    hasPips: document.querySelectorAll('#loading-skel .skel-sp').length === 5,
     overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
   })`);
   assert.equal(skel.visible, true, "skeleton must show while snapshot is pending");
   assert.equal(new Set(skel.heights).size, 1, `skeleton cards should share height: ${skel.heights}`);
+  assert.deepEqual(skel.cols, ["Result", "Repository", "Branch or PR", "Steps", "Machine", "Duration", "Age"]);
   assert.equal(skel.rows, 5);
+  assert.equal(skel.hasPips, true);
   assert.equal(skel.overflow, false);
   snapshotHold = null;
   releaseSnap();
   await new Promise((r) => setTimeout(r, 350));
-  const loadedHeights = await evalJs(`[...document.querySelectorAll('#fleet .machine')].map(c => Math.round(c.getBoundingClientRect().height))`);
-  assert.equal(new Set(loadedHeights).size, 1, `loaded cards should align per row: ${loadedHeights}`);
-  assert.ok(Math.abs(loadedHeights[0] - skel.heights[0]) <= 4, `skeleton (${skel.heights[0]}) vs loaded (${loadedHeights[0]}) height mismatch`);
-  pass("skeleton matches loaded card height within 4px");
+  const idleState = await evalJs(`({
+    heights: [...document.querySelectorAll('#fleet .machine')].map(c => Math.round(c.getBoundingClientRect().height)),
+    activeHidden: document.getElementById('active-sec').hidden,
+  })`);
+  assert.equal(new Set(idleState.heights).size, 1, `loaded cards should align per row: ${idleState.heights}`);
+  assert.ok(Math.abs(idleState.heights[0] - skel.heights[0]) <= 4, `skeleton (${skel.heights[0]}) vs loaded (${idleState.heights[0]}) height mismatch`);
+  assert.equal(idleState.activeHidden, true, "Active section must hide when no runs are running or queued");
+  pass("skeleton matches loaded card height and 7-col table, Active hides when idle");
 
   // 2. Inline vital guards, SVG .trace-cap, memoryPressure, disk precision, 0/12 slots
   scenario = "guards";
@@ -409,32 +444,168 @@ try {
   assert.equal(guards.overflow, false);
   pass("inline vital guards, SVG trace-cap, memory pressure, and slot edge cases");
 
-  // 3. Long machine names, checkout failures, long disconnect reasons, 30-step pipelines across viewports
+  // 3. Separate Active panel, queue-wait accuracy, 1-line 48px history table, step pips + popover, viewports 320-1280px
   scenario = "main";
   await setViewport(1280);
   await goto("/");
-  const winPillFits = await evalJs(`(() => {
-    const s = [...document.querySelectorAll('#recent .mpill .clip')].find(x => x.textContent === 'Windows PC');
-    return Boolean(s && s.scrollWidth <= s.clientWidth);
+  const mainCheck = await evalJs(`(() => {
+    const activeSec = document.getElementById('active-sec');
+    const activeCount = document.getElementById('active-count').textContent;
+    const activeRoutePills = document.querySelectorAll('#active .route').length;
+    const byActId = (id) => document.querySelector('#active li[data-run-id="' + id + '"]');
+    const qHold = byActId('q-hold');
+    const qWin = byActId('q-win');
+    const q1 = byActId('q-1');
+    const statusOpts = [...document.getElementById('f-status').options].map(o => o.value);
+    const winPill = [...document.querySelectorAll('#active .mpill .clip')].find(x => x.textContent === 'Windows PC');
+    const histHeights = [...document.querySelectorAll('#recent .tr')].map(r => Math.round(r.getBoundingClientRect().height));
+    const hFail = document.querySelector('#recent li[data-run-id="h-fail"]');
+    const h30 = document.querySelector('#recent li[data-run-id="h-30"]');
+    return {
+      activeVisible: !activeSec.hidden,
+      activeCount,
+      activeRoutePills,
+      qHoldLead: qHold.querySelector('.lead').textContent,
+      qHoldNoteHidden: qHold.querySelector('.note').hidden,
+      qHoldGithubHidden: [...qHold.querySelectorAll('.confirm')][0].hidden,
+      qWinLead: qWin.querySelector('.lead').textContent,
+      qWinNoteVisible: !qWin.querySelector('.note').hidden,
+      q1Lead: q1.querySelector('.lead').textContent,
+      statusOpts,
+      winPillFits: Boolean(winPill && winPill.scrollWidth <= winPill.clientWidth),
+      histHeights,
+      hFailPips: hFail.querySelectorAll('.pip').length,
+      hFailLabel: hFail.querySelector('.sb .lbl').textContent,
+      h30HasMini: Boolean(h30.querySelector('.mini')),
+      h30Pips: h30.querySelectorAll('.pip').length,
+      h30Label: h30.querySelector('.sb .lbl').textContent,
+    };
   })()`);
-  assert.equal(winPillFits, true, "Windows PC pill should fit without clipping at 1280px");
+  assert.equal(mainCheck.activeVisible, true);
+  assert.equal(mainCheck.activeCount, "4 running, 3 queued");
+  assert.equal(mainCheck.activeRoutePills, 0, "Active queue rows must not render per-machine .route pills");
+  assert.equal(mainCheck.qHoldLead, "Waiting for earlier master run to finish");
+  assert.equal(mainCheck.qHoldNoteHidden, true, "concurrency hold must hide GitHub overflow countdown");
+  assert.equal(mainCheck.qHoldGithubHidden, true, "concurrency hold must hide Use GitHub button");
+  assert.equal(mainCheck.qWinLead, "Waiting for Windows PC (heavy slot busy)", "Windows-only queue wait must ignore unrelated macOS/Linux workers");
+  assert.equal(mainCheck.qWinNoteVisible, true, "non-held queued run keeps GitHub overflow countdown");
+  assert.equal(mainCheck.q1Lead, "Mac mini build server heavy slot busy · Windows PC CPU 92% (max 85%)", "multi-machine queue wait combines only capable blocked workers");
+  assert.equal(mainCheck.statusOpts.includes("running") || mainCheck.statusOpts.includes("queued"), false, "history filter must exclude running and queued");
+  assert.equal(mainCheck.winPillFits, true, "Windows PC pill should fit without clipping at 1280px");
+  assert.equal(new Set(mainCheck.histHeights).size, 1, `history rows must share 1-line height: ${mainCheck.histHeights}`);
+  assert.equal(mainCheck.histHeights[0], 48, `desktop history row height should be 48px, got ${mainCheck.histHeights[0]}`);
+  assert.equal(mainCheck.hFailPips, 4);
+  assert.equal(mainCheck.hFailLabel, "3/4 · exit 1");
+  assert.equal(mainCheck.h30HasMini, true, "30-step pipeline must use proportional .mini strip");
+  assert.equal(mainCheck.h30Pips, 0);
+  assert.equal(mainCheck.h30Label, "18/30 · exit 2");
 
+  // Tested-tree-cache success row shows Cached chip + popover reason (never fake passed pips),
+  // and popover text selection survives unrelated worker_updated SSE events.
+  const cachedCheck = await evalJs(`(() => {
+    const row = document.querySelector('#recent li[data-run-id="h-cached"]');
+    row.querySelector('.sb').click();
+    const pop = document.getElementById('step-pop');
+    const note = pop.querySelector('.pop-note');
+    const range = document.createRange();
+    range.selectNodeContents(note);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return {
+      hasPips: Boolean(row.querySelector('.pip, .mini')),
+      chip: row.querySelector('.lchip')?.textContent,
+      selectedBefore: sel.toString(),
+    };
+  })()`);
+  assert.equal(cachedCheck.hasPips, false, "tested-tree-cache success must not show fake step pips");
+  assert.equal(cachedCheck.chip, "Cached");
+  assert.ok(cachedCheck.selectedBefore.includes("tested-tree cache"));
+  const snapForUpdate = buildScenario("main");
+  pushSse({ type: "worker_updated", ...snapForUpdate.workers[0] });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await evalJs(`getSelection().toString()`), cachedCheck.selectedBefore, "unrelated worker_updated must not wipe popover text selection");
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+
+  // Pinning a running row's step popover then opening Cancel confirmation must close the popover instead of jumping to (12, 12).
+  await evalJs(`(() => {
+    const act = document.querySelector('#active li[data-run-id="r-win"]');
+    act.querySelector('.sb').click();
+    [...act.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click();
+  })()`);
+  pushSse({ type: "worker_updated", ...snapForUpdate.workers[2] });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await evalJs(`document.getElementById('step-pop').matches(':popover-open') || document.getElementById('step-pop').classList.contains('is-open')`), false, "opening Active confirmation must close its pinned step popover");
+  await evalJs(`[...document.querySelector('#active li[data-run-id="r-win"]').querySelectorAll('button')].find(b => b.textContent === 'Keep').click()`);
+
+  // Popover interaction on 30-step pipeline: click opens without navigating, shows folded steps, Escape closes.
+  await evalJs(`document.querySelector('#recent li[data-run-id="h-30"] .sb').click()`);
+  await new Promise((r) => setTimeout(r, 120));
+  const pop30 = await evalJs(`(() => {
+    const pop = document.getElementById('step-pop');
+    const r = pop.getBoundingClientRect();
+    return {
+      path: location.pathname,
+      open: pop.matches(':popover-open') || pop.classList.contains('is-open'),
+      text: pop.textContent,
+      inBounds: r.left >= 0 && r.right <= document.documentElement.clientWidth + 1 && r.top >= 0 && r.bottom <= window.innerHeight + 1,
+    };
+  })()`);
+  assert.equal(pop30.path, "/", "clicking step pips must not navigate away");
+  assert.equal(pop30.open, true, "step popover must open on click");
+  assert.ok(pop30.text.includes("earlier steps") && pop30.text.includes("step-18 --flag") && pop30.text.includes("later steps"), `unexpected popover text: ${pop30.text}`);
+  assert.equal(pop30.inBounds, true, "step popover must fit inside viewport");
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await evalJs(`document.getElementById('step-pop').matches(':popover-open') || document.getElementById('step-pop').classList.contains('is-open')`), false, "Escape must close step popover");
+
+  // SSE transitions: checkout failure (currentStep: null), checkout cancel, and long disconnect failure.
   const snapNow = buildScenario("main");
   pushSse({ type: "run_updated", ...snapNow.runningRuns[2], status: "completed", conclusion: "failure", finishedAt: iso(0), summary: "checkout failed: authentication error while cloning" });
   pushSse({ type: "run_updated", ...snapNow.runningRuns[3], status: "completed", conclusion: "cancelled", finishedAt: iso(0), summary: "cancelled: Stopped from dashboard" });
   pushSse({ type: "run_updated", ...snapNow.runningRuns[1], status: "completed", conclusion: "failure", finishedAt: iso(0), summary: "Worker 'Mac mini build server' disconnected during this deploy and did not reconnect within 120s" });
   await new Promise((r) => setTimeout(r, 250));
 
+  const postSsePop = await evalJs(`(() => {
+    const chk = document.querySelector('#recent li[data-run-id="r-chk"]');
+    const chk2 = document.querySelector('#recent li[data-run-id="r-chk-cancel"]');
+    const disc = document.querySelector('#recent li[data-run-id="r-mac"]');
+    disc.querySelector('.sb').click();
+    const popText = document.getElementById('step-pop').textContent;
+    chk.querySelector('.sb').click();
+    const chkPopText = document.getElementById('step-pop').textContent;
+    return {
+      chkHasPips: Boolean(chk.querySelector('.pip, .mini')),
+      chkChip: chk.querySelector('.lchip')?.textContent,
+      chk2HasPips: Boolean(chk2.querySelector('.pip, .mini')),
+      chk2Chip: chk2.querySelector('.lchip')?.textContent,
+      discPips: disc.querySelectorAll('.pip').length,
+      discChip: disc.querySelector('.lchip')?.textContent,
+      popText,
+      chkPopText,
+    };
+  })()`);
+  assert.equal(postSsePop.chkHasPips, false, "checkout failure must not render step pips");
+  assert.equal(postSsePop.chkChip, "Checkout failed");
+  assert.equal(postSsePop.chk2HasPips, false, "checkout cancel must not render step pips");
+  assert.equal(postSsePop.chk2Chip, "Stopped");
+  assert.equal(postSsePop.discPips, 4, "step-3 worker disconnect keeps 4 pips");
+  assert.equal(postSsePop.discChip, "Disconnected");
+  assert.ok(postSsePop.popText.includes("disconnected during this deploy"), "popover must expose full disconnect message");
+  assert.ok(postSsePop.chkPopText.includes("authentication error while cloning"), "popover must expose full checkout failure message");
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+
   for (const w of [1280, 900, 721, 390, 320]) {
     await setViewport(w);
     await new Promise((r) => setTimeout(r, 120));
     const check = await evalJs(`(() => {
-      const boxR = document.getElementById('recent-box').getBoundingClientRect().right;
       const machIssues = [];
-      for (const row of document.querySelectorAll('#recent .tr')) {
-        const mb = row.querySelector('.c-mach').getBoundingClientRect();
+      for (const row of document.querySelectorAll('#recent .tr, #active .act')) {
+        const mc = row.querySelector('.c-mach');
+        if (!mc || getComputedStyle(mc).display === 'none') continue;
+        const mb = mc.getBoundingClientRect();
         const db = row.querySelector('.c-dur').getBoundingClientRect();
-        const btn = row.querySelector('.c-mach .mpill:not([hidden]), .c-mach .mlink:not([hidden])');
+        const btn = mc.querySelector('.mpill:not([hidden]), .mlink:not([hidden])');
         if (!btn) continue;
         const bb = btn.getBoundingClientRect();
         const sb = btn.querySelector('.clip').getBoundingClientRect();
@@ -442,48 +613,50 @@ try {
           machIssues.push(btn.textContent);
         }
       }
-      const byRepo = (name) => [...document.querySelectorAll('#recent .tr')].find(r => r.querySelector('.repo')?.textContent === name);
-      const chk = byRepo('acme/chk-fail');
-      const chk2 = byRepo('acme/chk-cancel');
-      const disc = byRepo('acme/desktop');
-      const big = byRepo('acme/big-pipeline');
-      const cmdB = disc.querySelector('.hist-cmd .cmdline').getBoundingClientRect();
-      const metaB = disc.querySelector('.hist-cmd .hist-meta').getBoundingClientRect();
-      const bigSegs = big.querySelector('.hist-sub .segs').getBoundingClientRect();
-      const bigCmd = big.querySelector('.hist-sub .hist-cmd').getBoundingClientRect();
+      const stepIssues = [];
+      for (const row of document.querySelectorAll('#recent .tr')) {
+        const sc = row.querySelector('.c-steps');
+        const sb = sc?.querySelector('.sb:not([hidden])');
+        if (!sb) continue;
+        const scb = sc.getBoundingClientRect();
+        const sbb = sb.getBoundingClientRect();
+        if (sbb.right > scb.right + 7) stepIssues.push(row.dataset.runId + ':' + Math.round(sbb.right - scb.right) + 'px');
+      }
+      const activeRepoIssues = [];
+      for (const act of document.querySelectorAll('#active .act')) {
+        const repoB = act.querySelector('.repo').getBoundingClientRect();
+        const durB = act.querySelector('.c-dur').getBoundingClientRect();
+        const progB = act.querySelector('.prog').getBoundingClientRect();
+        if (repoB.width < 80) activeRepoIssues.push(act.dataset.runId + ':repo=' + Math.round(repoB.width) + 'px');
+        if (window.innerWidth <= 720 && (durB.top >= progB.top || durB.width < 36)) {
+          activeRepoIssues.push(act.dataset.runId + ':dur=' + Math.round(durB.width) + 'px@' + Math.round(durB.top));
+        }
+      }
       return {
         machIssues,
-        chkHasSegs: !chk.querySelector('.hist-sub .segs').hidden,
-        chk2HasSegs: !chk2.querySelector('.hist-sub .segs').hidden,
-        discCmdW: Math.round(cmdB.width),
-        discMetaOverflow: metaB.right > boxR + 1,
-        discMetaTitle: disc.querySelector('.hist-meta').getAttribute('title'),
-        bigOverlap: Math.abs(bigSegs.top - bigCmd.top) < 10 && bigSegs.right > bigCmd.left + 1,
+        stepIssues,
+        activeRepoIssues,
         overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       };
     })()`);
     assert.deepEqual(check.machIssues, [], `machine pill/link spill at ${w}px: ${check.machIssues}`);
-    assert.equal(check.chkHasSegs, false, `checkout failure must not render step bar at ${w}px`);
-    assert.equal(check.chk2HasSegs, false, `checkout cancel must not render step bar at ${w}px`);
-    assert.ok(check.discCmdW >= 100, `command collapsed to ${check.discCmdW}px at ${w}px`);
-    assert.equal(check.discMetaOverflow, false, `long failure meta overflowed box at ${w}px`);
-    assert.ok(check.discMetaTitle?.includes("disconnected"), `missing meta tooltip at ${w}px`);
-    assert.equal(check.bigOverlap, false, `30-step bar overlapped command at ${w}px`);
+    assert.deepEqual(check.stepIssues, [], `step button spill at ${w}px: ${check.stepIssues}`);
+    assert.deepEqual(check.activeRepoIssues, [], `Active repo column crushed at ${w}px: ${check.activeRepoIssues}`);
     assert.equal(check.overflow, false, `horizontal overflow at ${w}px`);
   }
-  pass("long machine names, checkout failures, long reasons, and 30-step bars across 320-1280px");
+  pass("separate Active, clean queue wait, 1-line 48px history with step pips/popover across 320-1280px");
 
-  // 4. Machine card filter, menu dismiss without click-swallowing, and keyboard Enter
+  // 4. Machine card filter (leaves Active visible!), menu dismiss without click-swallowing
   await setViewport(1280);
   await goto("/");
   await evalJs(`document.querySelectorAll('#fleet .machine')[0].click()`);
   await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await evalJs(`document.querySelectorAll('#active .act').length`), 7, "history worker filter must not hide Active runs");
   await evalJs(`document.querySelectorAll('#fleet .machine')[0].querySelector('details.m-menu').open = true`);
   const card2Pos = await evalJs(`(() => { const b = document.querySelectorAll('#fleet .machine')[1].getBoundingClientRect(); return { x: Math.round(b.left + 40), y: Math.round(b.top + 80) }; })()`);
   await mouseClick(card2Pos.x, card2Pos.y);
   assert.equal(await evalJs(`document.getElementById('f-worker').value`), "vps-1", "dismissing menu onto another card must not switch filter");
 
-  // Clear filter first so all machines' rows are visible, then test menu -> mlink -> card1.
   await evalJs(`document.querySelectorAll('#fleet .machine')[0].click()`);
   await new Promise((r) => setTimeout(r, 150));
   await evalJs(`document.querySelectorAll('#fleet .machine')[0].querySelector('details.m-menu').open = true`);
@@ -492,45 +665,59 @@ try {
   const card1Pos = await evalJs(`(() => { const b = document.querySelectorAll('#fleet .machine')[0].getBoundingClientRect(); return { x: Math.round(b.left + 40), y: Math.round(b.top + 80) }; })()`);
   await mouseClick(card1Pos.x, card1Pos.y);
   assert.equal(await evalJs(`document.getElementById('f-worker').value`), "vps-1", "card click after menu->mlink must not be swallowed");
-  pass("machine card filter and menu dismissal behavior");
+  pass("machine card filter preserves Active and menu dismissal works cleanly");
 
-  // 5. SSE confirmation survival, label updates, and self-close focus fallback
+  // 5. SSE confirmation survival in Active, label update, and focus handoff Active -> Runs on completion
   await goto("/");
-  await evalJs(`[...document.querySelector('#recent .tr.queued').querySelectorAll('button')].find(b => b.textContent === 'Cancel').click()`);
+  await evalJs(`[...document.querySelector('#active li[data-run-id="q-1"]').querySelectorAll('button')].find(b => b.textContent === 'Cancel').click()`);
   assert.equal(await evalJs(`document.activeElement?.textContent`), "Keep");
+  assert.equal(await evalJs(`document.querySelector('#active li[data-run-id="q-1"]').dataset.asking`), "true");
   const qRunning = { ...snapNow.queuedRuns[0], status: "running", assignedWorker: "mac-mini", startedAt: iso(0) };
   pushSse({ type: "run_updated", ...qRunning });
   await new Promise((r) => setTimeout(r, 200));
   const afterReorder = await evalJs(`(() => {
-    const row = [...document.querySelectorAll('#recent .tr.running')].find(r => r.querySelector('.repo').textContent === 'acme/queued');
+    const row = document.querySelector('#active li[data-run-id="q-1"]');
     return {
+      isRunning: row.classList.contains('running'),
       keepFocused: document.activeElement?.textContent === 'Keep',
       confirmText: [...row.querySelectorAll('.confirm')].filter(c => !c.hidden).map(c => c.textContent).join(''),
     };
   })()`);
-  assert.equal(afterReorder.keepFocused, true, "Cancel focus must survive queued -> running reorder");
+  assert.equal(afterReorder.isRunning, true);
+  assert.equal(afterReorder.keepFocused, true, "Cancel focus must survive queued -> running reorder in Active");
   assert.equal(afterReorder.confirmText, "Stop runKeep", "Cancel confirm label must update Remove -> Stop run");
   pushSse({ type: "run_updated", ...qRunning, status: "completed", conclusion: "success", finishedAt: iso(0) });
   await new Promise((r) => setTimeout(r, 200));
-  const afterSelfClose = await evalJs(`({ tag: document.activeElement?.tagName, text: document.activeElement?.textContent })`);
-  assert.deepEqual(afterSelfClose, { tag: "A", text: "acme/queued" }, "self-closing confirmation must move focus to row link");
-  pass("live SSE confirmations keep focus on reorder and fall back to row link");
+  const afterMoveToHistory = await evalJs(`({ tag: document.activeElement?.tagName, text: document.activeElement?.textContent, inRecent: Boolean(document.activeElement?.closest('#recent')) })`);
+  assert.deepEqual(afterMoveToHistory, { tag: "A", text: "acme/queued", inRecent: true }, "completing a focused Active row must hand focus to its link in Runs");
+  pass("live SSE confirmations survive reorder in Active and hand focus to Runs on completion");
 
-  // 6. Pagination offset alignment with pinned queued runs
+  // 6. Pagination offset alignment when Active holds running runs
   scenario = "paged";
   apiRunsLog.length = 0;
   await goto("/");
+  const beforeMore = await evalJs(`({ meta: document.getElementById('recent-meta').textContent, recentCount: document.querySelectorAll('#recent .tr').length, activeCount: document.querySelectorAll('#active .act').length })`);
+  assert.equal(beforeMore.meta, "Showing 40 of 80 runs", "history total must count completed runs only");
+  assert.equal(beforeMore.recentCount, 40);
+  assert.equal(beforeMore.activeCount, 7);
   await evalJs(`document.getElementById('recent-more-btn').click()`);
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal(apiRunsLog[apiRunsLog.length - 1], "?limit=40&offset=40", "Load more offset must exclude queued runs");
-  assert.equal(await evalJs(`document.querySelectorAll('#recent .tr.queued').length`), 1, "queued run stays pinned after Load more");
-  pass("pagination offset stays aligned with pinned queued runs");
+  assert.equal(apiRunsLog[apiRunsLog.length - 1], "?limit=40&offset=44", "Load more offset must account for 4 running + 40 completed runs in /api/runs");
+  const afterMore = await evalJs(`({
+    recentCount: document.querySelectorAll('#recent .tr').length,
+    uniqueIds: new Set([...document.querySelectorAll('#recent .tr')].map(r => r.dataset.runId)).size,
+    activeCount: document.querySelectorAll('#active .act').length,
+  })`);
+  assert.equal(afterMore.recentCount, afterMore.uniqueIds, "Load more must not create duplicate history rows");
+  assert.ok(afterMore.recentCount > 40, `expected > 40 rows after Load more, got ${afterMore.recentCount}`);
+  assert.equal(afterMore.activeCount, 7, "Active section stays intact after Load more");
+  pass("pagination offset stays aligned with separate Active running runs");
 
-  // 7. Run inspector detail error recovery & cached 404 title reset
+  // 7. Run inspector detail error recovery, queued panel routing pills, .step .sub, and cached 404 title reset
   scenario = "main";
   failDetailOnce = true;
   await goto("/");
-  await evalJs(`[...document.querySelectorAll('#recent .tr')].find(r => r.querySelector('.repo').textContent === 'acme/desktop' && r.textContent.includes('Failed')).querySelector('a').click()`);
+  await evalJs(`document.querySelector('#recent li[data-run-id="h-fail"] a.repo').click()`);
   await new Promise((r) => setTimeout(r, 350));
   const detailErrState = await evalJs(`(() => {
     const errBar = document.querySelector('#view-run .detail-err');
@@ -545,13 +732,24 @@ try {
   const stepSubCol = await evalJs(`getComputedStyle(document.querySelector('#view-run .step .sub')).gridColumnStart`);
   assert.equal(stepSubCol, "2", ".step .sub must stay in column 2");
 
+  // Check queued run inspector keeps full routing trace pills alongside the clean hold summary.
+  await goto("/");
+  await evalJs(`document.querySelector('#active li[data-run-id="q-hold"] a.repo').click()`);
+  await new Promise((r) => setTimeout(r, 350));
+  const qPanel = await evalJs(`({
+    lead: document.querySelector('#view-run .queued-panel h2')?.textContent,
+    routePills: document.querySelectorAll('#view-run .queued-panel .route li').length,
+  })`);
+  assert.equal(qPanel.lead, "Waiting for earlier master run to finish");
+  assert.equal(qPanel.routePills, 3, "Run Inspector queued panel keeps full routing trace for debugging");
+
   notFoundRunId = "h-cancel";
   await goto("/");
-  await evalJs(`[...document.querySelectorAll('#recent .tr')].find(r => r.querySelector('.repo').textContent === 'acme/api' && r.textContent.includes('Cancelled')).querySelector('a').click()`);
+  await evalJs(`document.querySelector('#recent li[data-run-id="h-cancel"] a.repo').click()`);
   await new Promise((r) => setTimeout(r, 350));
   assert.equal(await evalJs(`document.title`), "CI Router", "cached 404 run must reset document.title");
   notFoundRunId = null;
-  pass("run inspector error recovery, .step .sub layout, and 404 title reset");
+  pass("run inspector error recovery, queued routing trace, .step .sub layout, and 404 title reset");
 
   // 8. Forced colors & reduced motion
   await cdp("Emulation.setEmulatedMedia", {
@@ -561,10 +759,12 @@ try {
   const a11y = await evalJs(`({
     pipBorder: getComputedStyle(document.querySelector('.pips i')).borderTopWidth,
     mpillBorder: getComputedStyle(document.querySelector('.mpill')).borderTopWidth,
-    anim: getComputedStyle(document.querySelector('.segs i.now')).animationName,
+    lchipBorder: getComputedStyle(document.querySelector('.lchip')).borderTopWidth,
+    anim: getComputedStyle(document.querySelector('.pip.now')).animationName,
   })`);
   assert.equal(a11y.pipBorder, "1px");
   assert.equal(a11y.mpillBorder, "1px");
+  assert.equal(a11y.lchipBorder, "1px");
   assert.equal(a11y.anim, "none");
   pass("forced-colors borders and prefers-reduced-motion");
 
