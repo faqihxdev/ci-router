@@ -193,7 +193,10 @@
   .btn.stop:hover:not(:disabled) { background: color-mix(in oklab, var(--destructive) 24%, transparent); }
   .btn.quiet-stop { background: transparent; border-color: color-mix(in oklab, var(--destructive) 45%, var(--control-border)); color: var(--destructive-text); }
   .btn.quiet-stop:hover:not(:disabled) { background: color-mix(in oklab, var(--destructive) 12%, transparent); }
+  .btn.sm { min-height: 1.875rem; padding: 0.1875rem 0.75rem; font-size: 0.8125rem; }
+  .btn.sm svg.icon { width: 14px; height: 14px; }
   .btn.square { min-width: 2.25rem; width: 2.25rem; padding: 0; }
+  .btn.sm.square { min-width: 1.875rem; width: 1.875rem; }
   .btn:disabled { opacity: .52; cursor: not-allowed; translate: none; }
   .btn[aria-busy="true"] { cursor: progress; opacity: .78; }
   .btn[aria-busy="true"]::before {
@@ -221,8 +224,9 @@
 
   main { padding-block: 1.75rem 4.5rem; }
   .jump-target { scroll-margin-top: 5rem; }
-  .sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 1rem; margin: 2.75rem 0 0.875rem; min-height: 2.25rem; }
-  .sec-head h2 { font-size: 1.125rem; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; margin-inline-end: auto; }
+  .sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 0.75rem; margin: 2.25rem 0 0.875rem; min-height: 2.25rem; }
+  .sec-head h2 { font-size: 1.125rem; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; }
+  .sec-count { color: var(--muted-foreground); margin-inline-end: auto; }
   .empty { padding: 1.375rem 1.5rem; border: 1px dashed var(--control-border); border-radius: var(--r-2xl); color: var(--muted-foreground); display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
   .surface, .machine, .runs-box, .state-panel { background: var(--card); color: var(--card-foreground); box-shadow: 0 0 0 1px var(--ring-edge), var(--shadow); }
 
@@ -261,13 +265,13 @@
   .skel-pill { border-radius: 99px; }
   .skel-circle { border-radius: 50%; flex: none; }
   .fleet-skel { display: block; }
-  .skel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; align-items: start; }
+  .skel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; align-items: stretch; }
   .skel-card {
-    border-radius: var(--r-4xl); padding: 1.5rem;
-    display: flex; flex-direction: column; gap: 1.125rem; min-width: 0;
+    border-radius: var(--r-4xl); padding: 1.375rem 1.5rem;
+    display: flex; flex-direction: column; gap: 1rem; min-width: 0;
     background: var(--card); box-shadow: 0 0 0 1px var(--ring-edge), var(--shadow);
   }
-  .skel-m-head { display: flex; align-items: flex-start; gap: 0.75rem; }
+  .skel-m-head { display: flex; align-items: flex-start; gap: 0.75rem; min-height: 3.0625rem; }
   .skel-m-id { flex: 1; min-width: 0; display: grid; gap: 0.4375rem; }
   .skel-m-right { display: inline-flex; align-items: center; gap: 0.375rem; flex: none; }
   .skel-v-col { display: grid; gap: 0.375rem; min-width: 0; }
@@ -276,7 +280,10 @@
   .skel-trace path { fill: none; stroke: color-mix(in oklab, var(--muted-foreground) 24%, transparent); stroke-width: 1.75; stroke-linecap: round; vector-effect: non-scaling-stroke; }
   .skel-meter { height: 7px; border-radius: 99px; margin-top: 0.5625rem; background: var(--skel-surface); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
   .skel-meter > i { display: block; height: 100%; border-radius: 99px; }
-  .skel-bay { padding: 13px 16px; border-radius: var(--r-2xl); background: var(--skel-surface); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+  .skel-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; margin-top: auto; padding-top: 0.125rem; min-height: 1.5rem; }
+  .skel-slots { display: inline-flex; align-items: center; gap: 0.625rem; }
+  .skel-pips { display: inline-flex; gap: 3px; }
+  .skel-pips > span { width: 14px; height: 14px; border-radius: 4px; }
   .skel-sec-title { font-size: 1.125rem; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; margin-inline-end: auto; color: var(--muted-foreground); }
   .skel-side-title { display: block; font-size: 0.9375rem; font-weight: 600; margin-bottom: 0.5rem; color: var(--muted-foreground); }
   .skel-control {
@@ -286,7 +293,7 @@
   }
   .skel-control.sq { width: 2.25rem; padding-inline: 0; justify-content: center; }
   .skel-filter { width: 7.5rem; }
-  .runs .skel { max-width: 100%; }
+  .runs-list .skel { max-width: 100%; }
   .skel-row { cursor: default !important; }
   .skel-row:hover { background: transparent !important; }
   .skel-verdict { display: inline-flex; align-items: center; gap: 0.5rem; vertical-align: middle; max-width: 100%; }
@@ -336,13 +343,22 @@
   .quota-pill[data-tone="off"] { color: var(--on-tint); background: var(--muted); border-color: var(--border); }
 
   /* Machine cards */
-  .fleet { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; align-items: start; }
-  .machine { display: flex; flex-direction: column; gap: 1.125rem; min-width: 0; border-radius: var(--r-4xl); padding: 1.5rem; }
+  .fleet { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; align-items: stretch; }
+  .machine {
+    position: relative; display: flex; flex-direction: column; gap: 1rem; min-width: 0;
+    border-radius: var(--r-4xl); padding: 1.375rem 1.5rem; cursor: pointer;
+    transition: box-shadow .15s ease;
+  }
+  .machine:has(details[open]) { z-index: 5; }
+  .machine:hover { box-shadow: 0 0 0 1px var(--control-border), var(--shadow); }
+  .machine[data-on="true"] { box-shadow: 0 0 0 2px var(--primary-text), var(--shadow); }
   .m-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem 0.75rem; }
   .m-head-right { display: inline-flex; align-items: center; gap: 0.375rem; flex: none; margin-inline-start: auto; }
   .m-id { min-width: min(100%, 8ch); flex: 1; }
-  .m-id h2 { font-size: 1.5rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere; }
-  .m-id p { color: var(--muted-foreground); margin-top: 0.25rem; }
+  .m-id h2 { font-size: 1.375rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere; }
+  .m-filter-btn { all: unset; cursor: pointer; display: inline; }
+  .m-filter-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--r-sm); }
+  .m-id p { color: var(--muted-foreground); margin-top: 0.1875rem; }
   .state {
     display: inline-flex; align-items: center; gap: 0.375rem; font-weight: 500; font-size: 0.8125rem; line-height: 1.15; white-space: nowrap;
     min-height: 1.75rem; padding: 0.25rem 0.75rem 0.25rem 0.625rem; border-radius: var(--r-4xl); color: color-mix(in oklab, var(--c) 85%, var(--foreground)); background: color-mix(in oklab, var(--c) 12%, transparent);
@@ -354,7 +370,7 @@
   .guard strong { font-weight: 600; font-size: 0.9375rem; line-height: 1.45; overflow-wrap: anywhere; }
   .guard span { color: var(--on-tint); font-size: 0.8125rem; overflow-wrap: anywhere; }
 
-  .vitals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 1rem 1.125rem; }
+  .vitals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 0.75rem 1.25rem; }
   .vital { min-width: 0; display: flex; flex-direction: column; }
   .vital .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.625rem; min-height: 2.875rem; }
   .vital-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.125rem 0.375rem; min-height: 1.25rem; }
@@ -388,8 +404,15 @@
     transform: translateX(-50%); pointer-events: none;
     background: var(--foreground); box-shadow: 0 0 0 1.5px var(--card);
   }
-  .chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 1rem; color: var(--muted-foreground); }
-  .chip { display: inline-flex; align-items: center; gap: 0.375rem; }
+  .m-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; margin-top: auto; padding-top: 0.125rem; }
+  .slots { display: inline-flex; align-items: center; gap: 0.625rem; color: var(--on-tint); min-width: 0; }
+  .pips { display: inline-flex; gap: 3px; flex: none; }
+  .pips i { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--control-border); }
+  .pips i.on { background: var(--primary); box-shadow: none; }
+  .pips i.shut { background: repeating-linear-gradient(135deg, var(--control-border) 0 1.5px, transparent 1.5px 4px); }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.875rem; color: var(--muted-foreground); }
+  .chip { display: inline-flex; align-items: center; gap: 0.3125rem; white-space: nowrap; }
+  .chip svg.icon { width: 14px; height: 14px; }
   .chip[data-tone] { color: var(--c); font-weight: 500; }
   .chip[data-guarded="true"] {
     color: color-mix(in oklab, var(--c, var(--warning)) 85%, var(--foreground));
@@ -400,25 +423,14 @@
   .chip[data-guarded="true"] svg.icon { color: var(--c, var(--warning)); width: 14px; height: 14px; }
   .stale .meter i, .stale .trace { filter: grayscale(1); opacity: .7; }
 
-  /* A machine's job slots, drawn as physical bays */
-  .bays { display: grid; gap: 0.5rem; }
-  .bay { border-radius: var(--r-2xl); background: color-mix(in oklab, var(--muted) 50%, transparent); min-width: 0; }
-  .bay.free { padding: 13px 16px; color: var(--muted-foreground); }
-  .bay.shut { background: repeating-linear-gradient(135deg, var(--hatch) 0 6px, transparent 6px 12px); box-shadow: inset 0 0 0 1px var(--border); }
-  .bay.busy { padding: 15px 16px 14px; background: color-mix(in oklab, var(--primary) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 32%, transparent); }
-  .job-top { display: flex; align-items: baseline; gap: 0.75rem; }
-  .job-top a { flex: 1; font-weight: 600; font-size: 0.9375rem; text-decoration: none; }
-  .job-top a:hover, .q-title:hover, .runs td a:hover { text-decoration: underline; text-underline-offset: 4px; }
-  .job-top time { font-size: 1.0625rem; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
-  .job-ref { color: var(--on-tint); display: flex; justify-content: space-between; gap: 0.75rem; margin-top: 0.0625rem; }
-  .segs { display: flex; gap: 4px; margin: 0.8125rem 0 0.5625rem; }
+  .segs { display: flex; gap: 4px; min-width: 0; }
   .segs i { flex: 1; min-width: 1px; height: 6px; border-radius: 99px; background: var(--track); box-shadow: inset 0 0 0 1px var(--control-border); }
   .segs i.done, .segs i.now { background: var(--primary); box-shadow: none; }
   .segs i.now { animation: breathe 2s ease-in-out infinite; }
+  .segs i.past { background: var(--muted-foreground); box-shadow: none; }
+  .segs i.bad { background: var(--destructive); box-shadow: none; }
+  .segs.past-segs i { height: 5px; }
   @keyframes breathe { 50% { opacity: .35; } }
-  .job-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.8125rem; }
-  .bay.busy .btn:not(.stop):not(.quiet-stop) { background: var(--card); border-color: var(--control-border); color: var(--foreground); }
-  .bay.busy .btn:not(.stop):not(.quiet-stop):hover:not(:disabled) { background: color-mix(in oklab, var(--card), var(--foreground) 6%); }
 
   .m-menu { position: relative; }
   .m-menu summary { list-style: none; }
@@ -439,27 +451,17 @@
   .m-menu-tools-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; font-size: 0.75rem; color: var(--muted-foreground); font-weight: 500; }
   .m-menu-tools p { font-size: 0.8125rem; color: var(--foreground); overflow-wrap: anywhere; line-height: 1.5; }
 
-  /* Queue */
-  .queue { display: grid; border-radius: var(--r-4xl); }
-  .waiting { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 4px 20px; align-items: start; padding: 20px 24px; border-top: 1px solid var(--border); }
-  .waiting:first-child { border-top: 0; }
-  .waiting .clock { display: block; font-size: 1.375rem; font-weight: 600; letter-spacing: -.025em; line-height: 1.15; }
-  .waiting small { color: var(--muted-foreground); font-size: 0.8125rem; }
-  .q-title { font-size: 0.9375rem; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
-  .facts { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--muted-foreground); }
-  .q-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-  .q-lead { margin-top: 0.375rem; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; }
-  .route { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.625rem; }
-  .route li { display: inline-flex; align-items: flex-start; gap: 0.4375rem; padding: 0.3125rem 0.8125rem 0.3125rem 0.625rem; border-radius: var(--r-xl); background: color-mix(in oklab, var(--c) 10%, transparent); min-width: 0; }
+  /* Routing trace and fallback bar (used in pinned queued rows and run inspector) */
+  .route { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+  .route li { display: inline-flex; align-items: flex-start; gap: 0.4375rem; padding: 0.25rem 0.8125rem 0.25rem 0.625rem; border-radius: var(--r-xl); background: color-mix(in oklab, var(--c) 10%, transparent); min-width: 0; }
   .route svg.icon { color: var(--c); width: 14px; height: 14px; margin-top: 3px; }
   .route b { font-weight: 600; white-space: nowrap; }
   .route span { color: var(--on-tint); overflow-wrap: anywhere; min-width: 0; }
-  .q-note { margin-top: 0.625rem; color: var(--muted-foreground); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
-  .q-note[data-tone="warn"] { color: var(--warning); font-weight: 500; }
   .fb-bar { width: 5.5rem; height: 5px; border-radius: 99px; background: var(--track); box-shadow: inset 0 0 0 1px var(--control-border); overflow: hidden; flex: none; }
   .fb-bar i { display: block; height: 100%; width: 0; background: var(--primary); border-radius: 99px; transition: width .5s linear; }
 
-  /* Recent runs */
+  /* Runs */
+  .dim { color: var(--muted-foreground); }
   .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .runs-box { position: relative; border-radius: var(--r-4xl); overflow: hidden; }
   .runs-box::before {
@@ -468,20 +470,57 @@
     opacity: 0; pointer-events: none; transition: opacity .15s ease;
   }
   .runs-box[data-loading="true"]::before { opacity: .85; animation: bar-sweep 1.25s cubic-bezier(.4, 0, .2, 1) infinite; }
-  .runs tbody.is-refreshing { opacity: .68; transition: opacity .15s ease; }
-  .runs { width: 100%; border-collapse: collapse; }
-  .runs th { text-align: left; font-weight: 500; color: var(--muted-foreground); min-height: 2.875rem; padding: 0.75rem 0.875rem; white-space: nowrap; }
-  .runs td { padding: 0.75rem 0.875rem; border-top: 1px solid var(--border); vertical-align: middle; }
-  .runs :is(th, td):first-child { padding-left: 1.5rem; }
-  .runs :is(th, td):last-child { padding-right: 1.5rem; }
-  .runs td:nth-child(2) { white-space: nowrap; }
-  .runs .n { text-align: right; white-space: nowrap; }
-  .runs tbody tr { cursor: pointer; }
-  .runs tbody tr:hover, .runs tbody tr:focus-within { background: var(--hover); }
-  .runs td a { font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
-  .runs .ref { max-width: 19rem; }
+  .runs-rows.is-refreshing { opacity: .68; transition: opacity .15s ease; }
+  .runs-list { --cols: 8.75rem minmax(0, 1.15fr) minmax(0, 1.55fr) 7.5rem 5rem 4.25rem; }
+  .tr {
+    display: grid; grid-template-columns: var(--cols); column-gap: 1rem; align-items: center;
+    padding: 0.6875rem 1.5rem; border-top: 1px solid var(--border);
+  }
+  .tr > * { min-width: 0; }
+  .tr.th { border-top: 0; color: var(--muted-foreground); font-weight: 500; padding-block: 0.75rem; }
+  .tr:not(.th):not(.skel-row) { cursor: pointer; }
+  .tr:not(.th):not(.skel-row):hover, .tr:not(.th):not(.skel-row):focus-within { background: var(--hover); }
+  .tr.live { padding-block: 0.9375rem; row-gap: 0.625rem; }
+  .tr.running { background: color-mix(in oklab, var(--primary) 6%, transparent); }
+  .tr.running:hover, .tr.running:focus-within { background: color-mix(in oklab, var(--primary) 9%, transparent); }
+  .tr.has-detail { row-gap: 0.375rem; }
+  .tr.live .repo { font-weight: 600; font-size: 0.9375rem; }
+  .tr.live .c-dur { font-weight: 600; font-size: 1rem; letter-spacing: -.01em; }
+  .c-res { display: flex; align-items: center; }
+  .c-repo { min-width: 0; }
+  .c-ref { display: flex; align-items: center; gap: 0.4375rem; }
+  .c-mach { display: flex; align-items: center; }
+  .tr .n { text-align: right; white-space: nowrap; }
+  .repo { font-weight: 500; text-decoration: none; display: block; }
+  .repo:hover, .mlink:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .tag { flex: none; padding: 0 0.4375rem; border-radius: 99px; font-size: 0.75rem; line-height: 1.4; color: var(--on-tint); box-shadow: inset 0 0 0 1px var(--border); white-space: nowrap; }
+  .tag[data-tone="run"] { color: color-mix(in oklab, var(--primary-text) 85%, var(--foreground)); background: color-mix(in oklab, var(--primary) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 35%, transparent); }
+  .mpill {
+    display: inline-flex; align-items: center; gap: 0.4375rem; max-width: 100%;
+    min-height: 1.75rem; padding: 0.125rem 0.6875rem 0.125rem 0.5625rem;
+    border: 1px solid var(--control-border); border-radius: var(--r-4xl);
+    background: var(--card); color: var(--foreground); font-weight: 500; white-space: nowrap; cursor: pointer;
+  }
+  .mpill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--c, var(--primary-text)); }
+  .mpill:hover { background: color-mix(in oklab, var(--card), var(--foreground) 6%); }
+  .mpill:focus-visible { border-radius: var(--r-4xl); }
+  .mlink { all: unset; cursor: pointer; white-space: nowrap; max-width: 100%; }
+  .mlink:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--r-sm); }
   .verdict { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 500; white-space: nowrap; vertical-align: middle; line-height: 1.25; }
   .verdict svg.icon { color: var(--c); }
+  .run-sub, .hist-sub { grid-column: 2 / -1; display: grid; grid-template-columns: subgrid; align-items: center; row-gap: 0.5625rem; }
+  .run-sub .lead { font-weight: 500; }
+  .run-sub .lead[data-wide="true"] { grid-column: 1 / 3; }
+  .run-sub .note { color: var(--muted-foreground); display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.625rem; min-width: 0; }
+  .run-sub .note[data-tone="warn"] { color: var(--warning); font-weight: 500; }
+  .run-sub .acts { grid-column: 3 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.375rem; }
+  .run-sub .route { grid-column: 1 / -1; }
+  .tr.running .acts .btn:not(.stop):not(.quiet-stop):not(.main) { background: var(--card); border-color: var(--control-border); color: var(--foreground); }
+  .tr.running .acts .btn:not(.stop):not(.quiet-stop):not(.main):hover:not(:disabled) { background: color-mix(in oklab, var(--card), var(--foreground) 6%); }
+  .hist-sub .hist-cmd { grid-column: 2 / -1; display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; font-size: 0.8125rem; }
+  .hist-sub .hist-cmd .cmdline { color: var(--on-tint); }
+  .hist-sub .hist-meta { flex: none; color: var(--muted-foreground); font-size: 0.8125rem; white-space: nowrap; }
+  .hist-sub .hist-note { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 0.8125rem; }
   .more { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.75rem; padding: 0.875rem 1.25rem; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 0.8125rem; }
   .more .err-text { color: var(--destructive-text); font-weight: 500; }
 
@@ -689,26 +728,23 @@
     .skel-grid > .skel-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
   }
   @media (min-width: 721px) and (max-width: 980px) {
-    .runs { table-layout: fixed; }
-    .runs th:nth-child(1) { width: 9.75rem; }
-    .runs th:nth-child(2) { width: 26%; }
-    .runs th:nth-child(3) { width: auto; }
-    .runs th:nth-child(4) { width: 5.25rem; }
-    .runs th:nth-child(5) { width: 4.5rem; }
-    .runs th:nth-child(6) { width: 3.75rem; }
-    .runs :is(th, td) { padding-inline: 0.625rem; }
-    .runs :is(th, td):first-child { padding-left: 1.125rem; }
-    .runs :is(th, td):last-child { padding-right: 1.125rem; }
-    .runs td:nth-child(1), .runs td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
-    .runs .ref { max-width: none; }
+    .runs-list { --cols: 6.25rem minmax(0, 1fr) minmax(0, 1.35fr) 5.75rem 4rem 3.5rem; }
+    .xl { display: none; }
+    .tr { column-gap: 0.75rem; padding-inline: 1.125rem; }
+    .run-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+    .run-sub .segs { flex: 1 0 100%; }
+    .run-sub .cmdline, .run-sub .lead { flex: 1 1 12rem; }
+    .run-sub .acts { margin-inline-start: auto; }
+    .run-sub .route { flex: 1 0 100%; order: 2; }
+    .run-sub .note { flex: 1 0 100%; order: 3; }
+    .hist-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; }
+    .hist-sub .segs.past-segs { flex: 0 0 7.5rem; }
+    .hist-sub .hist-cmd, .hist-sub .hist-note { flex: 1 1 12rem; min-width: 0; }
   }
   @media (max-width: 720px) {
     .wrap { padding-inline: 1rem; }
     .bar-in { flex-wrap: wrap; gap: 0.375rem 1rem; padding-block: 0.625rem; }
     main { padding-top: 1rem; }
-    #view-fleet { display: flex; flex-direction: column; }
-    #queue-sec.has-items { order: -1; margin-bottom: 1.5rem; }
-    #queue-sec.has-items .sec-head { margin-top: 0; }
     .quota-bar { order: 1; flex: 1 0 100%; justify-content: flex-start; }
     .quota-pill { padding-inline: 0.625rem; font-size: 0.75rem; }
     .quota-detail { display: none; }
@@ -718,21 +754,26 @@
     .run-skel .side { display: none; }
     .r-skel-logs .log-cluster { display: none; }
     .r-skel-logs .r-skel-m-menu { display: inline-flex; }
-    .waiting { grid-template-columns: minmax(0, 1fr); padding: 1.25rem; }
-    .waiting > div:first-child { display: flex; align-items: baseline; gap: 0.375rem; }
-    .q-actions { justify-content: flex-start; margin-top: 0.625rem; }
     .filters { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(7.25rem, 1fr)); }
-    .runs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .runs, .runs tbody { display: block; }
-    .runs tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1875rem 0.75rem; padding: 0.875rem 1.25rem; border-top: 1px solid var(--border); }
-    .runs tbody tr:first-child { border-top: 0; }
-    .runs tbody td, .runs tbody td:first-child, .runs tbody td:last-child, .runs tbody td:nth-child(2) { display: block; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-    .runs tbody td:nth-child(1) { grid-area: 1 / 2; justify-self: end; }
-    .runs tbody td:nth-child(2) { grid-area: 1 / 1; }
-    .runs tbody td:nth-child(3) { grid-area: 2 / 1; max-width: none; color: var(--muted-foreground); }
-    .runs tbody td:nth-child(4) { grid-area: 3 / 1; color: var(--muted-foreground); }
-    .runs tbody td:nth-child(5) { grid-area: 2 / 2; justify-self: end; }
-    .runs tbody td:nth-child(6) { grid-area: 3 / 2; justify-self: end; color: var(--muted-foreground); }
+    .tr.th { display: none; }
+    .runs-list .tr { grid-template-columns: minmax(0, 1fr) auto; gap: 0.1875rem 0.75rem; padding: 0.875rem 1.125rem; }
+    .runs-list .tr.live { row-gap: 0.375rem; }
+    .runs-rows > .tr:first-child { border-top: 0; }
+    .c-repo { grid-area: 1 / 1; }
+    .c-res { grid-area: 1 / 2; justify-self: end; }
+    .c-ref { grid-area: 2 / 1; color: var(--muted-foreground); }
+    .c-dur { grid-area: 2 / 2; justify-self: end; }
+    .c-mach { grid-area: 3 / 1; color: var(--muted-foreground); }
+    .c-age { grid-area: 3 / 2; justify-self: end; color: var(--muted-foreground); }
+    .run-sub, .hist-sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-top: 0.25rem; }
+    .run-sub .segs { flex: 1 0 100%; }
+    .run-sub .cmdline, .run-sub .lead { flex: 1 0 100%; }
+    .run-sub .note { flex: 1 0 100%; order: 2; }
+    .run-sub .route { flex: 1 0 100%; order: 3; }
+    .run-sub .acts { flex: 1 0 100%; justify-content: flex-start; order: 4; }
+    .hist-sub .segs.past-segs { flex: 1 0 100%; max-width: 12rem; }
+    .hist-sub .hist-cmd { flex: 1 0 100%; min-width: 0; }
+    .hist-sub .hist-note { flex: 1 0 100%; white-space: normal; }
     .r-title h1 { font-size: 1.375rem; }
     .run-tabs { display: flex; }
     .run-tabs button { flex: 1; min-width: 0; }
@@ -751,14 +792,14 @@
     .toasts { right: 1rem; bottom: 1rem; }
   }
   @media (pointer: coarse) {
-    .btn, .field { min-height: 44px; }
-    .btn.square { min-width: 44px; width: 44px; }
+    .btn, .btn.sm, .field { min-height: 44px; }
+    .btn.square, .btn.sm.square { min-width: 44px; width: 44px; }
     .field { font-size: 1rem; }
-    .brand, .back, .step, .files a { min-height: 44px; }
+    .brand, .back, .step, .files a, .mpill { min-height: 44px; }
     .fail-strip summary, .fail-strip .btn, .run-tabs button, .step-chip { min-height: 44px; }
     .step-chip button { min-width: 44px; min-height: 44px; margin-inline-end: -0.5rem; }
     .toast button { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; margin: -10px -6px -10px 0; }
-    .meta a, .q-title, .job-top a, .runs td a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
+    .meta a, .runs-list .repo, .mlink { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
     .meta a { min-width: 44px; }
     .btn.quiet.m-menu-btn { min-width: 44px; width: 44px; min-height: 44px; }
   }
@@ -772,9 +813,10 @@
     .toast { background: var(--popover); }
   }
   @media (forced-colors: active) {
-    .lamp, .brand-mark, .segs i.done, .segs i.now, .meter i, .meter-cap { forced-color-adjust: none; }
+    .lamp, .brand-mark, .segs i.done, .segs i.now, .segs i.past, .segs i.bad, .pips i.on, .meter i, .meter-cap { forced-color-adjust: none; }
     .meter-cap { background: CanvasText; box-shadow: none; }
-    .machine, .skel-card, .bay, .skel-bay, .guard, .state, .quota-pill, .route li, .meter, .skel-meter, .skel, .log-skel-bar, .step.step-pending .t, .detail-err, .vital-guard, .chip[data-guarded="true"] { border: 1px solid; }
+    .machine, .skel-card, .guard, .state, .quota-pill, .route li, .meter, .skel-meter, .skel, .log-skel-bar, .step.step-pending .t, .detail-err, .vital-guard, .chip[data-guarded="true"], .pips i, .mpill, .tag, .fb-bar { border: 1px solid; }
+    .machine[data-on="true"] { border-width: 2px; border-color: Highlight; }
     .btn[aria-busy="true"]::before { border-color: GrayText; border-top-color: CanvasText; }
   }
 </style>
@@ -805,7 +847,7 @@
       <div class="skel-grid" aria-hidden="true">
         <div class="skel-card" style="--skel-delay: 0ms">
           <div class="skel-m-head">
-            <div class="skel-m-id"><span class="skel" style="height: 1.5rem; width: min(9.5rem, 46%)"></span><span class="skel" style="height: 0.875rem; width: min(13.5rem, 62%)"></span></div>
+            <div class="skel-m-id"><span class="skel" style="height: 1.375rem; width: min(9.5rem, 46%)"></span><span class="skel" style="height: 0.875rem; width: min(13.5rem, 62%)"></span></div>
             <div class="skel-m-right"><span class="skel skel-pill" style="width: 4.25rem; height: 1.625rem"></span><span class="skel skel-circle" style="width: 1.375rem; height: 1.375rem; opacity: .5"></span></div>
           </div>
           <div class="vitals">
@@ -822,13 +864,15 @@
               </div>
               <div class="skel-meter"><i class="skel" style="width: 48%"></i></div>
             </div>
-            <div class="chips"><span class="skel" style="width: 5.5rem; height: 0.8125rem"></span><span class="skel" style="width: 4.25rem; height: 0.8125rem"></span></div>
           </div>
-          <div class="bays"><div class="skel-bay"><span class="skel" style="width: min(11rem, 48%); height: 0.875rem"></span></div></div>
+          <div class="skel-foot">
+            <div class="skel-slots"><span class="skel-pips"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></span><span class="skel" style="width: 5.5rem; height: 0.8125rem"></span></div>
+            <div class="chips"><span class="skel" style="width: 4rem; height: 0.8125rem"></span></div>
+          </div>
         </div>
         <div class="skel-card" style="--skel-delay: 110ms">
           <div class="skel-m-head">
-            <div class="skel-m-id"><span class="skel" style="height: 1.5rem; width: min(8.5rem, 42%)"></span><span class="skel" style="height: 0.875rem; width: min(14.5rem, 66%)"></span></div>
+            <div class="skel-m-id"><span class="skel" style="height: 1.375rem; width: min(8.5rem, 42%)"></span><span class="skel" style="height: 0.875rem; width: min(14.5rem, 66%)"></span></div>
             <div class="skel-m-right"><span class="skel skel-pill" style="width: 4.75rem; height: 1.625rem"></span><span class="skel skel-circle" style="width: 1.375rem; height: 1.375rem; opacity: .5"></span></div>
           </div>
           <div class="vitals">
@@ -845,13 +889,15 @@
               </div>
               <div class="skel-meter"><i class="skel" style="width: 58%"></i></div>
             </div>
-            <div class="chips"><span class="skel" style="width: 6.25rem; height: 0.8125rem"></span><span class="skel" style="width: 4.75rem; height: 0.8125rem"></span></div>
           </div>
-          <div class="bays"><div class="skel-bay"><span class="skel" style="width: min(12rem, 52%); height: 0.875rem"></span></div></div>
+          <div class="skel-foot">
+            <div class="skel-slots"><span class="skel-pips"><span class="skel"></span><span class="skel"></span></span><span class="skel" style="width: 5rem; height: 0.8125rem"></span></div>
+            <div class="chips"><span class="skel" style="width: 3.75rem; height: 0.8125rem"></span><span class="skel" style="width: 3rem; height: 0.8125rem"></span></div>
+          </div>
         </div>
         <div class="skel-card" style="--skel-delay: 220ms">
           <div class="skel-m-head">
-            <div class="skel-m-id"><span class="skel" style="height: 1.5rem; width: min(10.5rem, 48%)"></span><span class="skel" style="height: 0.875rem; width: min(12.5rem, 56%)"></span></div>
+            <div class="skel-m-id"><span class="skel" style="height: 1.375rem; width: min(10.5rem, 48%)"></span><span class="skel" style="height: 0.875rem; width: min(12.5rem, 56%)"></span></div>
             <div class="skel-m-right"><span class="skel skel-pill" style="width: 4.5rem; height: 1.625rem"></span><span class="skel skel-circle" style="width: 1.375rem; height: 1.375rem; opacity: .5"></span></div>
           </div>
           <div class="vitals">
@@ -868,9 +914,11 @@
               </div>
               <div class="skel-meter"><i class="skel" style="width: 44%"></i></div>
             </div>
-            <div class="chips"><span class="skel" style="width: 5rem; height: 0.8125rem"></span><span class="skel" style="width: 5.75rem; height: 0.8125rem"></span></div>
           </div>
-          <div class="bays"><div class="skel-bay"><span class="skel" style="width: min(10.5rem, 44%); height: 0.875rem"></span></div></div>
+          <div class="skel-foot">
+            <div class="skel-slots"><span class="skel-pips"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></span><span class="skel" style="width: 6rem; height: 0.8125rem"></span></div>
+            <div class="chips"><span class="skel" style="width: 4.25rem; height: 0.8125rem"></span></div>
+          </div>
         </div>
       </div>
 
@@ -884,16 +932,16 @@
           </div>
         </div>
         <div class="runs-box" data-loading="true">
-          <table class="runs">
-            <thead><tr><th scope="col">Result</th><th scope="col">Repository</th><th scope="col">Branch or PR</th><th scope="col">Machine</th><th scope="col" class="n">Duration</th><th scope="col" class="n">Age</th></tr></thead>
-            <tbody>
-              <tr class="skel-row" style="--skel-delay: 0ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 10.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 6.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
-              <tr class="skel-row" style="--skel-delay: 60ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.25rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 12.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 8.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 3.125rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td></tr>
-              <tr class="skel-row" style="--skel-delay: 120ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 4rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 9rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 5.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.25rem; height: 0.875rem"></span></td></tr>
-              <tr class="skel-row" style="--skel-delay: 180ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 11.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 9.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.5rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 3rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
-              <tr class="skel-row" style="--skel-delay: 240ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.75rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 10rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 7rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
-            </tbody>
-          </table>
+          <div class="runs-list">
+            <div class="tr th"><span>Result</span><span>Repository</span><span>Branch or PR</span><span>Machine</span><span class="n">Duration</span><span class="n">Age</span></div>
+            <ul class="runs-rows">
+              <li class="tr skel-row" style="--skel-delay: 0ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 10.5rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 6.5rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></div></li>
+              <li class="tr skel-row" style="--skel-delay: 60ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.25rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 12.25rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 8.25rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4.75rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 3.125rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></div></li>
+              <li class="tr skel-row" style="--skel-delay: 120ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 4rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 9rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 5.5rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.25rem; height: 0.875rem"></span></div></li>
+              <li class="tr skel-row" style="--skel-delay: 180ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 11.5rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 9.25rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4.5rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 3rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></div></li>
+              <li class="tr skel-row" style="--skel-delay: 240ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.75rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 10rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 7rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></div></li>
+            </ul>
+          </div>
         </div>
       </div>
     </div>
@@ -910,14 +958,10 @@
       <div id="fleet-empty" class="empty" hidden><span>No machines connected. Run: ci-router worker</span></div>
     </section>
 
-    <section id="queue-sec" class="jump-target" aria-labelledby="queue-title" hidden>
-      <div class="sec-head"><h2 id="queue-title">Queue</h2></div>
-      <ul id="queue" class="queue surface"></ul>
-    </section>
-
     <section id="recent-sec" class="jump-target" aria-labelledby="recent-title" hidden>
       <div class="sec-head">
         <h2 id="recent-title">Runs</h2>
+        <span class="sec-count" id="recent-count"></span>
         <div class="filters" id="recent-filters">
           <select class="field" id="f-repo" aria-label="Filter by repository"></select>
           <select class="field" id="f-status" aria-label="Filter by result"></select>
@@ -925,17 +969,17 @@
         </div>
       </div>
       <div class="runs-box" id="recent-box">
-        <table class="runs" aria-labelledby="recent-title">
-          <thead><tr><th scope="col">Result</th><th scope="col">Repository</th><th scope="col">Branch or PR</th><th scope="col">Machine</th><th scope="col" class="n">Duration</th><th scope="col" class="n">Age</th></tr></thead>
-          <tbody id="recent"></tbody>
-          <tbody id="recent-skel" hidden aria-hidden="true">
-            <tr class="skel-row" style="--skel-delay: 0ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 10.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 6.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
-            <tr class="skel-row" style="--skel-delay: 60ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.25rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 12.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 8.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 3.125rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td></tr>
-            <tr class="skel-row" style="--skel-delay: 120ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 4rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 9rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 5.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.25rem; height: 0.875rem"></span></td></tr>
-            <tr class="skel-row" style="--skel-delay: 180ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 11.5rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 9.25rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.5rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 3rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
-            <tr class="skel-row" style="--skel-delay: 240ms"><td><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.75rem; height: 0.875rem"></span></span></td><td><span class="skel" style="width: 10rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 7rem; height: 0.875rem"></span></td><td><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></td><td class="n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></td></tr>
-          </tbody>
-        </table>
+        <div class="runs-list">
+          <div class="tr th" aria-hidden="true"><span>Result</span><span>Repository</span><span>Branch or PR</span><span>Machine</span><span class="n">Duration</span><span class="n">Age</span></div>
+          <ul class="runs-rows" id="recent" aria-labelledby="recent-title"></ul>
+          <ul class="runs-rows" id="recent-skel" hidden aria-hidden="true">
+            <li class="tr skel-row" style="--skel-delay: 0ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 10.5rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 6.5rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></div></li>
+            <li class="tr skel-row" style="--skel-delay: 60ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.25rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 12.25rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 8.25rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4.75rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 3.125rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></div></li>
+            <li class="tr skel-row" style="--skel-delay: 120ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 4rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 9rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 5.5rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.25rem; height: 0.875rem"></span></div></li>
+            <li class="tr skel-row" style="--skel-delay: 180ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.5rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 11.5rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 9.25rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4.5rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 3rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></div></li>
+            <li class="tr skel-row" style="--skel-delay: 240ms"><div class="c-res"><span class="skel-verdict"><span class="skel skel-circle" style="width: 15px; height: 15px"></span><span class="skel" style="width: 3.75rem; height: 0.875rem"></span></span></div><div class="c-repo"><span class="skel" style="width: 10rem; height: 0.875rem"></span></div><div class="c-ref"><span class="skel" style="width: 7rem; height: 0.875rem"></span></div><div class="c-mach"><span class="skel" style="width: 4.25rem; height: 0.875rem"></span></div><div class="c-dur n"><span class="skel skel-cell-end" style="width: 2.75rem; height: 0.875rem"></span></div><div class="c-age n"><span class="skel skel-cell-end" style="width: 2.5rem; height: 0.875rem"></span></div></li>
+          </ul>
+        </div>
         <div class="more" id="recent-more" hidden>
           <span id="recent-meta"></span>
           <span class="err-text" id="recent-err" hidden></span>
@@ -1053,7 +1097,11 @@ function keyed(box, items, keyOf, make) {
     const key = keyOf(item);
     let entry = cache.get(key);
     if (!entry) { entry = make(item); cache.set(key, entry); }
-    if (box.children[index] !== entry.node) box.insertBefore(entry.node, box.children[index] || null);
+    if (box.children[index] !== entry.node) {
+      const focused = entry.node.contains(document.activeElement) ? document.activeElement : null;
+      box.insertBefore(entry.node, box.children[index] || null);
+      if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    }
     entry.update(item, index);
   });
 }
@@ -1216,9 +1264,10 @@ async function perform(button, work, done) {
 function confirmButton({ label, ask, yes, no, cls = "quiet", yesCls = "stop", onToggle, work, done }) {
   let timer = 0;
   let openState = false;
+  const sm = cls.split(/\s+/).includes("sm") ? " sm" : "";
   const trigger = h("button", { type: "button", class: `btn ${cls}`, on: { click: open } }, label);
-  const keep = h("button", { type: "button", class: "btn", on: { click: () => close(true) } }, no);
-  const go = h("button", { type: "button", class: `btn ${yesCls}`, on: { click: () => { close(true); perform(trigger, work, done); } } });
+  const keep = h("button", { type: "button", class: `btn${sm}`, on: { click: () => close(true) } }, no);
+  const go = h("button", { type: "button", class: `btn${sm} ${yesCls}`, on: { click: () => { close(true); perform(trigger, work, done); } } });
   const question = h("span", { class: "ask" });
   const root = h("span", { class: "confirm" }, trigger);
   root.addEventListener("keydown", (event) => { if (event.key === "Escape" && openState) { event.stopPropagation(); close(true); } });
@@ -1254,6 +1303,11 @@ function confirmButton({ label, ask, yes, no, cls = "quiet", yesCls = "stop", on
       trigger.disabled = !on;
       setAttr(trigger, "title", !on && disabledTip ? disabledTip : null);
       if (!on && openState) close(false);
+      else if (openState) {
+        const askText = typeof ask === "function" ? ask() : ask;
+        setText(question, askText);
+        setText(go, typeof yes === "function" ? yes() : yes);
+      }
     },
   };
 }
@@ -1280,6 +1334,7 @@ const store = {
   quota: null,
 };
 const cpuHistory = new Map();
+const lastActiveStep = new Map();
 const TRACE_MS = 120000;
 
 const workerName = (id) => {
@@ -1297,6 +1352,15 @@ const runsBy = (status) => [...store.runs.values()].filter((run) => run.status =
 function putWorker(worker) {
   const id = worker.capabilities.id;
   store.workers.set(id, worker);
+  for (const job of worker.activeRuns || []) {
+    lastActiveStep.delete(job.runId);
+    lastActiveStep.set(job.runId, {
+      stepIndex: job.stepIndex,
+      totalSteps: job.totalSteps,
+      currentStep: job.currentStep,
+    });
+    if (lastActiveStep.size > 100) lastActiveStep.delete(lastActiveStep.keys().next().value);
+  }
   let trace = cpuHistory.get(id) || [];
   if (Array.isArray(worker.cpuHistory) && worker.cpuHistory.length) {
     const byAt = new Map(trace.map((p) => [p.at, p]));
@@ -1491,7 +1555,7 @@ function machineState(w) {
     case "draining": return { label: "Draining", tone: "off", icon: "drain" };
     case "guarded": return { label: "Guarded", tone: "warn", icon: "shield" };
     default: return active
-      ? { label: `Running ${active}/${w.capabilities.maxSlots}`, tone: "run", icon: "play" }
+      ? { label: "Running", tone: "run", icon: "play" }
       : { label: "Ready", tone: "ok", icon: "check" };
   }
 }
@@ -1671,54 +1735,6 @@ function makeVital(name, withTrace) {
   };
 }
 
-function makeJob(first) {
-  const link = h("a", { href: runPath(first.runId), "data-route": true, class: "clip" });
-  const clock = h("time", { "aria-label": "Elapsed time" });
-  const ref = h("span", { class: "clip" });
-  const tier = h("span");
-  const segs = h("div", { class: "segs", "aria-hidden": "true" });
-  const step = h("div", { class: "mono clip" });
-  const cancel = cancelRunButton(first.runId, () => true);
-  const log = h("a", { href: runPath(first.runId), "data-route": true, class: "btn" }, icon("term"), "Tail log");
-  const node = h("li", { class: "bay busy" },
-    h("div", { class: "job-top" }, link, clock),
-    h("div", { class: "job-ref" }, ref, tier),
-    segs, step,
-    h("div", { class: "job-foot" }, log, cancel.root));
-  return {
-    node,
-    update({ job }) {
-      setText(link, job.repo);
-      setAttr(link, "title", job.repo);
-      const label = refLabel(job.refName, store.runs.get(job.runId)?.prNumber);
-      setText(ref, label);
-      setAttr(ref, "title", label);
-      setText(tier, job.tier === "heavy" ? "Heavy" : "");
-      setClock(clock, "up", ms(job.startedAt));
-      const total = Math.max(job.totalSteps, 1);
-      const current = Math.min(job.stepIndex, total - 1);
-      if (segs.children.length !== total) segs.replaceChildren(...Array.from({ length: total }, () => h("i")));
-      [...segs.children].forEach((seg, i) => setAttr(seg, "class", i < current ? "done" : i === current ? "now" : null));
-      const text = job.currentStep ? `${current + 1}/${total}: ${job.currentStep}` : "Checkout";
-      setText(step, text);
-      setAttr(step, "title", text);
-      setAttr(log, "aria-label", `Open live log for ${job.repo}`);
-      cancel.name(`Cancel ${job.repo}, ${label}`);
-      cancel.enable(!isStale(), "Reconnect first");
-    },
-  };
-}
-function makeEmptyBay() {
-  const node = h("li", { class: "bay free" });
-  return {
-    node,
-    update({ note, shut }) {
-      node.classList.toggle("shut", shut);
-      setText(node, note);
-    },
-  };
-}
-
 function cleanMachineTitle(displayName, id, osLabel) {
   const raw = (displayName || id || "").trim();
   if (!raw || !osLabel) return raw || id;
@@ -1729,15 +1745,21 @@ function cleanMachineTitle(displayName, id, osLabel) {
 
 function makeMachine(first) {
   const id = first.capabilities.id;
-  const name = h("h2", { id: `m-${id}` });
+  const nameBtn = h("button", { type: "button", class: "m-filter-btn", on: { click(event) {
+    event.stopPropagation();
+    toggleWorkerFilter(id);
+  } } });
+  const name = h("h2", { id: `m-${id}` }, nameBtn);
   const spec = h("p");
   const stateText = h("span");
   const state = h("span", { class: "state" }, stateText);
   const guardTitle = h("strong"), guardSub = h("span");
   const guard = h("div", { class: "guard" }, guardTitle, guardSub);
   const cpu = makeVital("CPU", true), ram = makeVital("Memory", false);
+  const pips = h("span", { class: "pips", "aria-hidden": "true" });
+  const slotText = h("span");
+  const slots = h("div", { class: "slots" }, pips, slotText);
   const chips = h("ul", { class: "chips" });
-  const bays = h("ul", { class: "bays", "aria-label": "Job slots" });
   const toolsCount = h("span"), toolsVer = h("span", { class: "mono" }), toolsBody = h("p", { class: "mono" });
   let current = first;
 
@@ -1786,20 +1808,31 @@ function makeMachine(first) {
         h("div", { class: "m-menu-tools-head" }, toolsCount, toolsVer),
         toolsBody)));
 
-  const node = h("article", { class: "machine", "aria-labelledby": `m-${id}` },
+  const node = h("article", {
+    class: "machine",
+    "aria-labelledby": `m-${id}`,
+    on: { click(event) {
+      if (event.target.closest("details.m-menu, button, a") || getSelection().toString()) return;
+      toggleWorkerFilter(id);
+    } },
+  },
     h("div", { class: "m-head" },
       h("div", { class: "m-id" }, name, spec),
       h("div", { class: "m-head-right" }, state, menu)),
-    h("div", { class: "vitals" }, cpu.node, ram.node, chips),
+    h("div", { class: "vitals" }, cpu.node, ram.node),
     guard,
-    bays);
+    h("div", { class: "m-foot" }, slots, chips));
 
   function update(w) {
     current = w;
     const cap = w.capabilities, v = w.vitals, offline = isOffline(w), status = w.guardState.status;
     const osLabel = OS_NAMES[cap.os] || cap.os;
     const title = cleanMachineTitle(cap.displayName, id, osLabel);
-    setText(name, title);
+    const selected = filters.worker === id;
+    setAttr(node, "data-on", selected ? "true" : null);
+    setText(nameBtn, title);
+    setAttr(nameBtn, "aria-pressed", selected ? "true" : "false");
+    setAttr(nameBtn, "title", selected ? `Showing runs on ${title} (click to show all)` : `Show only runs on ${title}`);
     const tiers = cap.allowedTiers.includes("heavy") ? (cap.allowedTiers.includes("light") ? "" : "heavy only") : "light only";
     setText(spec, `${osLabel}${tiers && `, ${tiers}`}`);
     setAttr(spec, "title", ARCH_NAMES[cap.arch] || cap.arch);
@@ -1885,10 +1918,10 @@ function makeMachine(first) {
     }
     chips.hidden = !facts.length;
     keyed(chips, facts, (f) => f[0] === "bolt" ? "battery" : f[0], () => {
-      const name = h("span", { class: "sr" }), text = h("span"), chip = h("li", { class: "chip" }, name, text);
+      const chipSr = h("span", { class: "sr" }), text = h("span"), chip = h("li", { class: "chip" }, chipSr, text);
       return { node: chip, update([glyph, label, tone, what, guarded]) {
         setIcon(chip, glyph);
-        setText(name, `${what}: `);
+        setText(chipSr, `${what}: `);
         setText(text, label);
         setAttr(chip, "title", what);
         setAttr(chip, "data-tone", tone);
@@ -1896,18 +1929,26 @@ function makeMachine(first) {
       } };
     });
 
+    const total = Math.max(0, cap.maxSlots || 0);
+    const activeCount = w.activeRuns.length;
+    const freeCount = Math.max(0, total - activeCount);
     const shut = !isReady(w);
-    const slots = w.activeRuns.map((job) => ({ key: job.runId, job }));
-    const freeCount = Math.max(0, cap.maxSlots - w.activeRuns.length);
-    if (freeCount > 0) {
-      const heavyBusy = w.activeRuns.filter((r) => r.tier === "heavy").length >= cap.maxHeavySlots;
-      const base = shut
-        ? `${plural(freeCount, "slot")} closed`
-        : `${freeCount} free ${freeCount === 1 ? "slot" : "slots"}`;
-      const note = !shut && heavyBusy && cap.maxHeavySlots ? `${base}, light only` : base;
-      slots.push({ key: "free-summary", shut, note });
+    const heavyBusy = cap.maxHeavySlots > 0 && w.activeRuns.filter((r) => r.tier === "heavy").length >= cap.maxHeavySlots;
+    const showPips = total > 0 && total <= 8;
+    pips.hidden = !showPips;
+    if (showPips) {
+      if (pips.children.length !== total) pips.replaceChildren(...Array.from({ length: total }, () => h("i")));
+      [...pips.children].forEach((pip, i) => setAttr(pip, "class", i < activeCount ? "on" : shut ? "shut" : null));
     }
-    keyed(bays, slots, (s) => s.key, (s) => (s.job ? makeJob(s.job) : makeEmptyBay()));
+    let summary;
+    if (activeCount > 0) {
+      if (shut && freeCount > 0) summary = `${activeCount} of ${total} in use, ${freeCount} closed`;
+      else if (!shut && freeCount > 0 && heavyBusy) summary = `${activeCount} of ${total} in use, light only`;
+      else summary = `${activeCount} of ${plural(total, "slot")} in use`;
+    } else {
+      summary = shut ? `${plural(total, "slot")} closed` : `${plural(total, "slot")} free`;
+    }
+    setText(slotText, summary);
 
     const stale = isStale();
     const isPaused = status === "paused_manual" || status === "draining";
@@ -1971,7 +2012,8 @@ function summarizeQueueWait(run) {
   if (guarded) return `Blocked: ${workerName(guarded.workerId)} ${shortReason(guarded.reason)}`;
   const paused = evals.find((e) => /^(paused|draining|offline)/i.test(e.reason));
   if (paused) return `Waiting: ${workerName(paused.workerId)} is ${shortReason(paused.reason)}`;
-  return "No matching machine available";
+  const os = (run.osRequirement || []).filter((o) => o !== "any");
+  return os.length ? `No matching ${os.map((o) => OS_NAMES[o] || o).join(" or ")} machine available` : "No matching machine available";
 }
 function makeRoute({ hideUnpinned = false } = {}) {
   const node = h("ol", { class: "route", "aria-label": "Why each machine was chosen or passed over, in priority order" });
@@ -2023,80 +2065,7 @@ function fallbackStatus(run) {
   return { active: true, kind: "sending", tone: null, text: "Sending to GitHub...", showButton: true, label: "Use GitHub" };
 }
 
-function makeWaiting(first) {
-  const clock = h("span", { class: "clock" });
-  const title = h("a", { class: "q-title", href: runPath(first.id), "data-route": true });
-  const facts = h("div", { class: "facts" });
-  const lead = h("p", { class: "q-lead" });
-  const route = makeRoute({ hideUnpinned: true });
-  const noteText = h("span"), noteClock = h("span");
-  const notePhrase = h("span", null, noteText, noteClock);
-  const fbFill = h("i");
-  const fbBar = h("span", { class: "fb-bar", "aria-hidden": "true" }, fbFill);
-  const note = h("p", { class: "q-note" }, notePhrase, fbBar);
-  let confirmingGithub = false, confirmingCancel = false;
-  const syncActionVisibility = (run) => {
-    const fb = fallbackStatus(run);
-    github.root.hidden = !fb.showButton || confirmingCancel;
-    cancel.root.hidden = confirmingGithub;
-  };
-  let latestRun = first;
-  const github = githubButton(first.id, { onToggle(open) { confirmingGithub = open; syncActionVisibility(latestRun); } });
-  const cancel = cancelRunButton(first.id, () => false, { onToggle(open) { confirmingCancel = open; syncActionVisibility(latestRun); } });
-  const node = h("li", { class: "waiting" },
-    h("div", null, h("span", { class: "sr" }, "Waiting "), clock),
-    h("div", null, title, facts, lead, route.node, note),
-    h("div", { class: "q-actions" }, github.root, cancel.root));
-  return {
-    node,
-    update(run) {
-      latestRun = run;
-      setClock(clock, "up", ms(run.createdAt));
-      setText(title, run.repoFullName);
-      const label = refLabel(run.refName, run.prNumber);
-      const items = [label, shortSha(run.commitSha)];
-      if (run.tier === "heavy") items.push("Heavy");
-      const os = run.osRequirement.filter((o) => o !== "any");
-      if (os.length) items.push(os.map((o) => OS_NAMES[o] || o).join(" or "));
-      keyed(facts, items, (t) => t, (t) => ({ node: h("span", { class: t === shortSha(run.commitSha) ? "mono" : null }, t), update() {} }));
-      setText(lead, summarizeQueueWait(run));
-      const relevantEvals = (run.routing?.evaluations || []).filter((e) => !run.targetOverride || e.workerId === run.targetOverride || !/^skipped: target pinned to /i.test(e.reason));
-      if (relevantEvals.length <= 1) {
-        route.node.hidden = true;
-      } else {
-        route.update(run.routing, run.targetOverride);
-      }
-      const fb = fallbackStatus(run);
-      syncActionVisibility(run);
-      note.hidden = !fb.active;
-      if (fb.active) {
-        setAttr(note, "data-tone", fb.tone);
-        if (fb.kind === "countdown") {
-          setText(noteText, "GitHub overflow ");
-          setClock(noteClock, "down", fb.due);
-          fbBar.hidden = false;
-          fbFill.dataset.fbStart = String(fb.created);
-          fbFill.dataset.fbEnd = String(fb.due);
-          const pct = fb.due > fb.created ? Math.min(100, Math.max(0, ((now() - fb.created) / (fb.due - fb.created)) * 100)) : 100;
-          fbFill.style.width = `${pct.toFixed(1)}%`;
-        } else {
-          setText(noteText, fb.text);
-          setFixed(noteClock, "");
-          fbBar.hidden = true;
-          delete fbFill.dataset.fbStart;
-        }
-      }
-      if (fb.label) github.setLabel(fb.label);
-      github.name(`Run ${run.repoFullName}, ${label} on GitHub`);
-      cancel.name(`Cancel ${run.repoFullName}, ${label}`);
-      const stale = isStale();
-      github.enable(!stale && Boolean(fb.showButton), "Reconnect first");
-      cancel.enable(!stale, "Reconnect first");
-    },
-  };
-}
-
-/* ---------- Recent runs ---------- */
+/* ---------- Runs ---------- */
 
 const PAGE = 40;
 let shown = PAGE;
@@ -2119,6 +2088,16 @@ function writeFilters() {
 }
 function filterKey() {
   return `${filters.repo}|${filters.status}|${filters.worker}`;
+}
+function toggleWorkerFilter(id) {
+  filters.worker = filters.worker === id ? "" : id;
+  shown = PAGE;
+  historyPage.runs = null;
+  historyPage.queryKey = "";
+  historyPage.nextOffset = 0;
+  writeFilters();
+  render();
+  fetchRunsPage(false);
 }
 async function fetchRunsPage(append = false) {
   if (historyPage.unsupported || !store.loaded) return;
@@ -2187,7 +2166,7 @@ for (const [key, select] of Object.entries(selects)) {
     historyPage.queryKey = "";
     historyPage.nextOffset = 0;
     writeFilters();
-    renderRecent();
+    render();
     fetchRunsPage(false);
   });
 }
@@ -2198,7 +2177,7 @@ $("recent-clear").addEventListener("click", () => {
   historyPage.queryKey = "";
   historyPage.nextOffset = 0;
   writeFilters();
-  renderRecent();
+  render();
   fetchRunsPage(false);
   selects.repo.focus();
 });
@@ -2206,10 +2185,11 @@ $("recent-more-btn").addEventListener("click", () => {
   if (!historyPage.unsupported && (historyPage.hasMore || store.totalCompletedRuns > 50)) {
     const hasFilters = Boolean(filters.repo || filters.status || filters.worker);
     if (!historyPage.runs && !hasFilters) {
-      const liveAll = [...runsBy("running"), ...runsBy("completed")].sort((a, b) =>
+      // Seed nextOffset from non-queued runs only because /api/runs excludes queued runs when status is unset.
+      const nonQueued = [...runsBy("running"), ...runsBy("completed")].sort((a, b) =>
         (a.status === "running" ? 0 : 1) - (b.status === "running" ? 0 : 1)
         || (ms(b.finishedAt) ?? ms(b.createdAt)) - (ms(a.finishedAt) ?? ms(a.createdAt)));
-      const initial = liveAll.slice(0, shown);
+      const initial = nonQueued.slice(0, shown);
       historyPage.runs = initial;
       historyPage.queryKey = filterKey();
       historyPage.nextOffset = initial.length;
@@ -2235,31 +2215,332 @@ function fillSelect(select, options, value) {
   if (select.value !== value) select.value = value;
 }
 
-function makeRow(first) {
-  const word = h("span"), verdict = h("span", { class: "verdict" }, word);
-  const link = h("a", { href: runPath(first.id), "data-route": true });
-  const ref = h("td", { class: "ref clip" }), machine = h("td"), took = h("td", { class: "n" }), when = h("td", { class: "n" });
-  const node = h("tr", { on: { click(event) {
-    if (event.target.closest("a") || getSelection().toString()) return;
+function activeJobFor(run) {
+  if (run.assignedWorker) {
+    const hit = store.workers.get(run.assignedWorker)?.activeRuns?.find((j) => j.runId === run.id);
+    if (hit) return hit;
+  }
+  for (const w of store.workers.values()) {
+    const hit = w.activeRuns?.find((j) => j.runId === run.id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function parseHistoryDetail(run) {
+  if (run.status !== "completed") return null;
+  const c = run.conclusion;
+  if (c !== "failure" && c !== "timed_out" && c !== "cancelled") return null;
+  const steps = Array.isArray(run.steps) ? run.steps : [];
+  const raw = (run.summary || "").trim();
+  const seen = lastActiveStep.get(run.id);
+
+  if (c === "failure") {
+    const m = raw.match(/^step\s+(\d+)\s+failed(?:\s+with\s+exit\s+code\s+(-?\d+))?/i);
+    if (m && steps.length) {
+      const idx = Math.min(Math.max(Number(m[1]) - 1, 0), steps.length - 1);
+      return {
+        total: steps.length,
+        stopIdx: idx,
+        tone: "bad",
+        cmd: `${idx + 1}/${steps.length}: ${steps[idx]}`,
+        meta: m[2] !== undefined ? `exit ${m[2]}` : "",
+        title: m[2] !== undefined ? `Step ${idx + 1} of ${steps.length} (exit ${m[2]}): ${steps[idx]}` : `Step ${idx + 1} of ${steps.length}: ${steps[idx]}`,
+      };
+    }
+    if (seen && steps.length) {
+      const idx = Math.min(Math.max(seen.stepIndex || 0, 0), steps.length - 1);
+      return {
+        total: steps.length,
+        stopIdx: idx,
+        tone: "bad",
+        cmd: `${idx + 1}/${steps.length}: ${steps[idx]}`,
+        meta: raw ? sentence(raw) : "",
+        title: raw ? `${steps[idx]} (${raw})` : steps[idx],
+      };
+    }
+    return raw ? { note: sentence(raw) } : null;
+  }
+
+  if (c === "timed_out") {
+    if (seen && steps.length) {
+      const idx = Math.min(Math.max(seen.stepIndex || 0, 0), steps.length - 1);
+      return {
+        total: steps.length,
+        stopIdx: idx,
+        tone: "bad",
+        cmd: `${idx + 1}/${steps.length}: ${steps[idx]}`,
+        meta: raw ? sentence(raw) : "",
+        title: raw ? `${steps[idx]} (${raw})` : steps[idx],
+      };
+    }
+    return raw ? { note: sentence(raw) } : null;
+  }
+
+  // Cancelled
+  const cleaned = raw.replace(/^cancelled:\s*/i, "").trim();
+  const note = cleaned && cleaned.toLowerCase() !== "cancelled" ? sentence(cleaned) : "";
+  if (seen && steps.length) {
+    const idx = Math.min(Math.max(seen.stepIndex || 0, 0), steps.length - 1);
+    return {
+      total: steps.length,
+      stopIdx: idx,
+      tone: "cancel",
+      cmd: `${idx + 1}/${steps.length}: ${steps[idx]}`,
+      meta: note,
+      title: note ? `${steps[idx]} (${note})` : steps[idx],
+    };
+  }
+  return note ? { note } : null;
+}
+
+function queuedMatchesWorker(run, workerId) {
+  if (!workerId) return true;
+  if (workerId === "github") return false;
+  if (run.targetOverride === workerId) return true;
+  const entry = run.routing?.evaluations?.find((e) => e.workerId === workerId);
+  return Boolean(entry && (entry.eligible || !/^skipped:/i.test(entry.reason)));
+}
+
+function makeRunRow(first) {
+  const verdictText = h("span");
+  const verdict = h("span", { class: "verdict" }, verdictText);
+  const link = h("a", { class: "repo clip", href: runPath(first.id), "data-route": true });
+  const refText = h("span", { class: "clip" });
+  const deployTag = h("span", { class: "tag", "data-tone": "run", hidden: true }, "Deploy");
+  const heavyTag = h("span", { class: "tag", hidden: true }, "Heavy");
+  let currentWorkerId = null;
+  const onWorkerClick = (event) => {
+    event.stopPropagation();
+    if (currentWorkerId) toggleWorkerFilter(currentWorkerId);
+  };
+  const machPill = h("button", { type: "button", class: "mpill", "data-tone": "run", hidden: true, on: { click: onWorkerClick } });
+  const machLink = h("button", { type: "button", class: "mlink clip", hidden: true, on: { click: onWorkerClick } });
+  const machDim = h("span", { class: "dim", hidden: true });
+  const took = h("time");
+  const when = h("time", { class: "dim" });
+
+  // Live sub-row (shared across running and queued so open confirmations survive queued -> running transitions)
+  const runSegs = h("div", { class: "segs", "aria-hidden": "true" });
+  const runCmd = h("span", { class: "cmdline mono clip" });
+  const queueLead = h("span", { class: "lead clip" });
+  const noteText = h("span"), noteClock = h("span");
+  const notePhrase = h("span", null, noteText, noteClock);
+  const fbFill = h("i");
+  const fbBar = h("span", { class: "fb-bar", "aria-hidden": "true" }, fbFill);
+  const queueNote = h("span", { class: "note" }, notePhrase, fbBar);
+  const route = makeRoute({ hideUnpinned: true });
+  const tailLink = h("a", { href: runPath(first.id), "data-route": true, class: "btn sm" }, icon("term"), "Tail log");
+
+  let latestRun = first;
+  let confirmingGithub = false, confirmingCancel = false;
+  const syncActions = () => {
+    const isRunning = latestRun.status === "running";
+    const isQueued = latestRun.status === "queued";
+    const fb = isQueued ? fallbackStatus(latestRun) : { showButton: false };
+    tailLink.hidden = !isRunning || confirmingCancel;
+    github.root.hidden = !isQueued || !fb.showButton || confirmingCancel;
+    cancel.root.hidden = !(isRunning || isQueued) || confirmingGithub;
+  };
+  const github = githubButton(first.id, {
+    cls: "sm quiet",
+    onToggle(open) { confirmingGithub = open; syncActions(); },
+  });
+  const cancel = cancelRunButton(first.id, () => latestRun.status === "running", {
+    cls: "sm quiet",
+    onToggle(open) { confirmingCancel = open; syncActions(); },
+  });
+  const acts = h("div", { class: "acts" }, tailLink, github.root, cancel.root);
+  const liveSub = h("div", { class: "run-sub", hidden: true }, runSegs, runCmd, queueLead, queueNote, acts, route.node);
+
+  // History step/reason sub-row for failed, timed-out, and cancelled runs
+  const histSegs = h("div", { class: "segs past-segs", "aria-hidden": "true" });
+  const histCmd = h("span", { class: "cmdline mono clip" });
+  const histMeta = h("span", { class: "hist-meta" });
+  const histCmdWrap = h("div", { class: "hist-cmd" }, histCmd, histMeta);
+  const histNote = h("span", { class: "hist-note clip" });
+  const histSub = h("div", { class: "hist-sub", hidden: true }, histSegs, histCmdWrap, histNote);
+
+  const node = h("li", { class: "tr", on: { click(event) {
+    if (event.target.closest("a, button, .confirm") || getSelection().toString()) return;
     if (event.ctrlKey || event.metaKey) open(link.href, "_blank", "noopener");
     else navigate(link.getAttribute("href"));
-  } } }, h("td", null, verdict), h("td", null, link), ref, machine, took, when);
+  } } },
+    h("div", { class: "c-res" }, verdict),
+    h("div", { class: "c-repo clip" }, link),
+    h("div", { class: "c-ref" }, refText, deployTag, heavyTag),
+    h("div", { class: "c-mach" }, machPill, machLink, machDim),
+    h("div", { class: "c-dur n" }, took),
+    h("div", { class: "c-age n" }, when),
+    liveSub,
+    histSub);
+
   return {
     node,
     update(run) {
+      latestRun = run;
+      const isRunning = run.status === "running";
+      const isQueued = run.status === "queued";
+      const isLive = isRunning || isQueued;
+      const detail = isLive ? null : parseHistoryDetail(run);
+
+      node.classList.toggle("live", isLive);
+      node.classList.toggle("running", isRunning);
+      node.classList.toggle("queued", isQueued);
+      node.classList.toggle("has-detail", Boolean(detail));
+
       const look = verdictOf(run);
       setAttr(verdict, "data-tone", look.tone);
+      setAttr(verdict, "title", look.label);
       setIcon(verdict, look.icon);
-      setText(word, look.label);
+      if (verdictKey(run) === "dispatched_github") {
+        if (verdictText.dataset.mode !== "gh") {
+          verdictText.dataset.mode = "gh";
+          verdictText.replaceChildren(h("span", { class: "xl" }, "Sent to "), "GitHub");
+        }
+      } else {
+        if (verdictText.dataset.mode) delete verdictText.dataset.mode;
+        setText(verdictText, look.label);
+      }
+
       setText(link, run.repoFullName);
+      setAttr(link, "title", run.repoFullName);
       const label = refLabel(run.refName, run.prNumber);
-      setText(ref, label);
-      setAttr(ref, "title", label);
-      setText(machine, run.assignedWorker ? workerName(run.assignedWorker) : run.conclusion === "dispatched_github" ? "GitHub" : "None");
-      showDuration(took, run);
-      const at = ms(run.startedAt) ?? ms(run.createdAt);
-      setClock(when, "ago", at);
-      setAttr(when, "title", new Date(at).toLocaleString());
+      setText(refText, label);
+      setAttr(refText, "title", label);
+      deployTag.hidden = !run.isDeploy;
+      heavyTag.hidden = !(isLive && run.tier === "heavy");
+
+      currentWorkerId = run.assignedWorker || null;
+      if (isRunning && run.assignedWorker) {
+        const wTitle = workerName(run.assignedWorker);
+        machPill.hidden = false;
+        machLink.hidden = true;
+        machDim.hidden = true;
+        setText(machPill, wTitle);
+        setAttr(machPill, "title", filters.worker === run.assignedWorker ? `Showing runs on ${wTitle} (click to show all)` : `Show only runs on ${wTitle}`);
+      } else if (!isLive && run.assignedWorker) {
+        const wTitle = workerName(run.assignedWorker);
+        machPill.hidden = true;
+        machLink.hidden = false;
+        machDim.hidden = true;
+        setText(machLink, wTitle);
+        setAttr(machLink, "title", filters.worker === run.assignedWorker ? `Showing runs on ${wTitle} (click to show all)` : `Show only runs on ${wTitle}`);
+      } else {
+        machPill.hidden = true;
+        machLink.hidden = true;
+        machDim.hidden = false;
+        setText(machDim, isQueued ? "Unassigned" : run.conclusion === "dispatched_github" ? "GitHub" : "None");
+      }
+
+      if (isQueued) {
+        setClock(took, "up", ms(run.createdAt));
+        setAttr(took, "aria-label", "Waiting time");
+      } else {
+        showDuration(took, run);
+        setAttr(took, "aria-label", isRunning ? "Elapsed time" : null);
+      }
+      if (isLive) {
+        when.hidden = true;
+        delete when.dataset.clock;
+      } else {
+        when.hidden = false;
+        const at = ms(run.startedAt) ?? ms(run.createdAt);
+        setClock(when, "ago", at);
+        setAttr(when, "title", new Date(at).toLocaleString());
+      }
+
+      liveSub.hidden = !isLive;
+      const stale = isStale();
+      if (isRunning) {
+        const job = activeJobFor(run);
+        const total = Math.max(job?.totalSteps || run.steps?.length || 1, 1);
+        const current = Math.min(job?.stepIndex ?? 0, total - 1);
+        const stepCmd = job?.currentStep || (job ? "" : "");
+        runSegs.hidden = false;
+        runCmd.hidden = false;
+        queueLead.hidden = true;
+        queueNote.hidden = true;
+        route.node.hidden = true;
+        delete fbFill.dataset.fbStart;
+        if (runSegs.children.length !== total) runSegs.replaceChildren(...Array.from({ length: total }, () => h("i")));
+        [...runSegs.children].forEach((seg, i) => setAttr(seg, "class", i < current ? "done" : i === current ? "now" : null));
+        const text = stepCmd ? `${current + 1}/${total}: ${stepCmd}` : "Checkout";
+        setText(runCmd, text);
+        setAttr(runCmd, "title", text);
+        setAttr(tailLink, "aria-label", `Open live log for ${run.repoFullName}`);
+        cancel.name(`Cancel ${run.repoFullName}, ${label}`);
+        github.enable(false);
+        cancel.enable(!stale, "Reconnect first");
+        syncActions();
+      } else if (isQueued) {
+        runSegs.hidden = true;
+        runCmd.hidden = true;
+        queueLead.hidden = false;
+        const leadText = summarizeQueueWait(run);
+        setText(queueLead, leadText);
+        setAttr(queueLead, "title", leadText);
+
+        const fb = fallbackStatus(run);
+        setAttr(queueLead, "data-wide", fb.active ? null : "true");
+        queueNote.hidden = !fb.active;
+        if (fb.active) {
+          setAttr(queueNote, "data-tone", fb.tone);
+          if (fb.kind === "countdown") {
+            setText(noteText, "GitHub overflow ");
+            setClock(noteClock, "down", fb.due);
+            fbBar.hidden = false;
+            fbFill.dataset.fbStart = String(fb.created);
+            fbFill.dataset.fbEnd = String(fb.due);
+            const pct = fb.due > fb.created ? Math.min(100, Math.max(0, ((now() - fb.created) / (fb.due - fb.created)) * 100)) : 100;
+            fbFill.style.width = `${pct.toFixed(1)}%`;
+          } else {
+            setText(noteText, fb.text);
+            setFixed(noteClock, "");
+            fbBar.hidden = true;
+            delete fbFill.dataset.fbStart;
+          }
+        } else {
+          delete fbFill.dataset.fbStart;
+        }
+
+        const relevantEvals = (run.routing?.evaluations || []).filter((e) => !run.targetOverride || e.workerId === run.targetOverride || !/^skipped: target pinned to /i.test(e.reason));
+        if (relevantEvals.length <= 1) route.node.hidden = true;
+        else route.update(run.routing, run.targetOverride);
+
+        if (fb.label) github.setLabel(fb.label);
+        github.name(`Run ${run.repoFullName}, ${label} on GitHub`);
+        cancel.name(`Cancel ${run.repoFullName}, ${label}`);
+        github.enable(!stale && Boolean(fb.showButton), "Reconnect first");
+        cancel.enable(!stale, "Reconnect first");
+        syncActions();
+      } else {
+        delete fbFill.dataset.fbStart;
+        github.enable(false);
+        cancel.enable(false);
+      }
+
+      histSub.hidden = !detail;
+      if (detail) {
+        const hasSteps = typeof detail.total === "number" && detail.total > 0;
+        histSegs.hidden = !hasSteps;
+        histCmdWrap.hidden = !hasSteps;
+        histNote.hidden = hasSteps;
+        if (hasSteps) {
+          if (histSegs.children.length !== detail.total) histSegs.replaceChildren(...Array.from({ length: detail.total }, () => h("i")));
+          [...histSegs.children].forEach((seg, i) => {
+            const cls = i < detail.stopIdx ? "past" : i === detail.stopIdx && detail.tone === "bad" ? "bad" : null;
+            setAttr(seg, "class", cls);
+          });
+          setText(histCmd, detail.cmd);
+          setAttr(histCmd, "title", detail.title);
+          histMeta.hidden = !detail.meta;
+          setText(histMeta, detail.meta ? `· ${detail.meta}` : "");
+        } else {
+          setText(histNote, detail.note);
+          setAttr(histNote, "title", detail.note);
+        }
+      }
     },
   };
 }
@@ -2270,37 +2551,60 @@ function showDuration(node, run) {
   else setFixed(node, "–");
 }
 
+function compareRuns(a, b) {
+  const rank = (r) => (r.status === "running" ? 0 : r.status === "queued" ? 1 : 2);
+  const diff = rank(a) - rank(b);
+  if (diff) return diff;
+  if (a.status === "queued") return (ms(a.createdAt) ?? 0) - (ms(b.createdAt) ?? 0);
+  return (ms(b.finishedAt) ?? ms(b.createdAt) ?? 0) - (ms(a.finishedAt) ?? ms(a.createdAt) ?? 0);
+}
+
 function renderRecent() {
-  const liveAll = [...runsBy("running"), ...runsBy("completed")].sort((a, b) =>
-    (a.status === "running" ? 0 : 1) - (b.status === "running" ? 0 : 1) || (ms(b.finishedAt) ?? ms(b.createdAt)) - (ms(a.finishedAt) ?? ms(a.createdAt)));
+  const runningAll = runsBy("running");
+  const queuedAll = runsBy("queued");
+  const nonQueuedAll = [...runningAll, ...runsBy("completed")].sort(compareRuns);
   const hasFilters = Boolean(filters.repo || filters.status || filters.worker);
   const usingServer = !historyPage.unsupported && historyPage.runs && historyPage.queryKey === filterKey();
-  const repos = [...new Set([...liveAll.map((r) => r.repoFullName), ...historyPage.repos])].sort();
-  const machines = [...new Set([...workerList().map((w) => w.capabilities.id), ...liveAll.map((r) => r.assignedWorker).filter(Boolean), ...historyPage.workers])];
+  const repos = [...new Set([...nonQueuedAll.map((r) => r.repoFullName), ...queuedAll.map((r) => r.repoFullName), ...historyPage.repos])].sort();
+  const machines = [...new Set([...workerList().map((w) => w.capabilities.id), ...nonQueuedAll.map((r) => r.assignedWorker).filter(Boolean), ...historyPage.workers])];
   if (filters.repo && !repos.includes(filters.repo)) repos.push(filters.repo);
   if (filters.worker && !machines.includes(filters.worker)) machines.push(filters.worker);
   fillSelect(selects.repo, [["", "All repos"], ...repos.map((r) => [r, r])], filters.repo);
-  fillSelect(selects.status, [["", "All results"], ...Object.entries(VERDICTS).filter(([k]) => k !== "queued").map(([k, v]) => [k, v.label])], filters.status);
+  fillSelect(selects.status, [["", "All results"], ...Object.entries(VERDICTS).map(([k, v]) => [k, v.label])], filters.status);
   fillSelect(selects.worker, [["", "All machines"], ...machines.map((m) => [m, workerName(m)])], filters.worker);
+
+  const queuedMatches = (!filters.status || filters.status === "queued")
+    ? queuedAll.filter((r) => (!filters.repo || r.repoFullName === filters.repo) && queuedMatchesWorker(r, filters.worker))
+    : [];
+  const runningMatches = (!filters.status || filters.status === "running")
+    ? runningAll.filter((r) => (!filters.repo || r.repoFullName === filters.repo) && (!filters.worker || r.assignedWorker === filters.worker))
+    : [];
+
+  const liveParts = [];
+  if (runningMatches.length) liveParts.push(`${runningMatches.length} running`);
+  if (queuedMatches.length) liveParts.push(`${queuedMatches.length} queued`);
+  setText($("recent-count"), liveParts.join(", "));
 
   let visible;
   let totalKnown;
   let canLoadMore;
   if (usingServer) {
-    // Merge fresher live updates (both running and newly completed) matching active filters.
     const byId = new Map();
     for (const r of historyPage.runs) {
       const latest = store.runs.get(r.id) || r;
+      const workerOk = latest.status === "queued"
+        ? queuedMatchesWorker(latest, filters.worker)
+        : !filters.worker || latest.assignedWorker === filters.worker;
       if ((!filters.repo || latest.repoFullName === filters.repo)
         && (!filters.status || verdictKey(latest) === filters.status)
-        && (!filters.worker || latest.assignedWorker === filters.worker)) {
+        && workerOk) {
         byId.set(latest.id, latest);
       }
     }
     const oldestPageTs = historyPage.runs.length
       ? Math.min(...historyPage.runs.map((r) => ms(r.finishedAt) ?? ms(r.createdAt) ?? 0))
       : 0;
-    for (const r of liveAll) {
+    for (const r of nonQueuedAll) {
       if (byId.has(r.id)) continue;
       if ((filters.repo && r.repoFullName !== filters.repo)
         || (filters.status && verdictKey(r) !== filters.status)
@@ -2310,24 +2614,27 @@ function renderRecent() {
         byId.set(r.id, r);
       }
     }
-    visible = [...byId.values()].sort((a, b) =>
-      (a.status === "running" ? 0 : 1) - (b.status === "running" ? 0 : 1)
-      || (ms(b.finishedAt) ?? ms(b.createdAt)) - (ms(a.finishedAt) ?? ms(a.createdAt)));
-    totalKnown = Math.max(historyPage.total, visible.length);
+    for (const r of queuedMatches) byId.set(r.id, r);
+    visible = [...byId.values()].sort(compareRuns);
+    // /api/runs excludes queued runs only when status is unset, so add them to historyPage.total in that case.
+    totalKnown = Math.max(historyPage.total + (filters.status ? 0 : queuedMatches.length), visible.length);
     canLoadMore = historyPage.hasMore;
   } else {
-    const matches = liveAll.filter((r) => (!filters.repo || r.repoFullName === filters.repo)
+    const nonQueuedMatches = nonQueuedAll.filter((r) => (!filters.repo || r.repoFullName === filters.repo)
       && (!filters.status || verdictKey(r) === filters.status) && (!filters.worker || r.assignedWorker === filters.worker));
-    visible = matches.slice(0, shown);
-    totalKnown = hasFilters ? matches.length : Math.max(matches.length, store.totalCompletedRuns + runsBy("running").length);
-    canLoadMore = matches.length > shown || (!historyPage.unsupported && !hasFilters && store.totalCompletedRuns > liveAll.length);
+    const sliced = nonQueuedMatches.slice(0, shown);
+    visible = [...sliced, ...queuedMatches].sort(compareRuns);
+    totalKnown = hasFilters
+      ? nonQueuedMatches.length + queuedMatches.length
+      : Math.max(visible.length, store.totalCompletedRuns + runningAll.length + queuedAll.length);
+    canLoadMore = nonQueuedMatches.length > shown || (!historyPage.unsupported && !hasFilters && store.totalCompletedRuns > nonQueuedAll.length);
   }
 
-  const anyRunsExist = liveAll.length > 0 || store.totalCompletedRuns > 0 || historyPage.total > 0;
+  const anyRunsExist = nonQueuedAll.length > 0 || queuedAll.length > 0 || store.totalCompletedRuns > 0 || historyPage.total > 0;
   const isFilterLoading = historyPage.loading && !historyPage.lastAppend;
   const showTableSkel = visible.length === 0 && isFilterLoading;
   $("recent-filters").hidden = !anyRunsExist && !hasFilters;
-  keyed($("recent"), visible, (r) => r.id, makeRow);
+  keyed($("recent"), visible, (r) => r.id, makeRunRow);
   $("recent").hidden = showTableSkel;
   $("recent").classList.toggle("is-refreshing", visible.length > 0 && isFilterLoading);
   $("recent-skel").hidden = !showTableSkel;
@@ -2335,15 +2642,15 @@ function renderRecent() {
   setAttr($("recent-box"), "data-loading", isFilterLoading ? "true" : null);
   setAttr($("recent-box"), "aria-busy", historyPage.loading ? "true" : null);
   const hasErr = Boolean(historyPage.error);
-  const showFooter = visible.length > 0 && (hasErr || canLoadMore || totalKnown > visible.length || (historyPage.unsupported && liveAll.length >= 50));
+  const showFooter = visible.length > 0 && (hasErr || canLoadMore || totalKnown > visible.length || (historyPage.unsupported && nonQueuedAll.length >= 50));
   $("recent-more").hidden = !showFooter;
   $("recent-more-btn").hidden = hasErr || !canLoadMore;
   $("recent-retry-btn").hidden = !hasErr;
   $("recent-err").hidden = !hasErr;
   setText($("recent-err"), hasErr ? `Could not load full history: ${historyPage.error}` : "");
   $("recent-meta").hidden = hasErr && !usingServer;
-  setText($("recent-meta"), historyPage.unsupported && liveAll.length >= 50
-    ? `Showing ${visible.length} of latest ${liveAll.length} runs`
+  setText($("recent-meta"), historyPage.unsupported && nonQueuedAll.length >= 50
+    ? `Showing ${visible.length} of latest ${nonQueuedAll.length + queuedAll.length} runs`
     : `Showing ${visible.length.toLocaleString()} of ${totalKnown.toLocaleString()} runs`);
   $("recent-empty").hidden = visible.length > 0 || showTableSkel || !store.loaded;
   $("recent-empty-retry").hidden = !hasErr || historyPage.loading;
@@ -2351,7 +2658,7 @@ function renderRecent() {
   setText($("recent-empty-text"), hasErr
     ? `Could not load runs: ${historyPage.error}`
     : anyRunsExist
-      ? (historyPage.unsupported && liveAll.length >= 50 ? "No matches in the latest 50 runs" : "No matching runs")
+      ? (historyPage.unsupported && nonQueuedAll.length >= 50 ? "No matches in the latest 50 runs" : "No matching runs")
       : "No runs yet. Push a private repo with .ci.json.");
 }
 
@@ -2440,7 +2747,6 @@ function scheduleRender() {
 }
 function render() {
   const workers = workerList();
-  const queued = runsBy("queued").sort((a, b) => ms(a.createdAt) - ms(b.createdAt));
   const running = runsBy("running");
 
   const fullPageError = !store.loaded && (live.expired || Boolean(store.loadError));
@@ -2460,7 +2766,6 @@ function render() {
 
   const showSections = store.loaded;
   $("fleet-sec").hidden = !showSections;
-  $("queue-sec").hidden = !showSections || queued.length === 0;
   $("recent-sec").hidden = !showSections;
 
   if (showSections && !runView) {
@@ -2468,9 +2773,6 @@ function render() {
     $("fleet").hidden = !workers.length;
     $("fleet-empty").hidden = workers.length > 0;
     keyed($("fleet"), workers, (w) => w.capabilities.id, makeMachine);
-    keyed($("queue"), queued, (r) => r.id, makeWaiting);
-    $("queue").hidden = !queued.length;
-    $("queue-sec").classList.toggle("has-items", queued.length > 0);
     renderRecent();
   }
   runView?.render();
