@@ -297,8 +297,20 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (url.pathname.match(/^\/api\/runs\/[^/]+\/logs$/)) {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ lines: [{ seq: 1, stepIndex: 0, stream: "stdout", text: "step 1 ok" }, { seq: 2, stepIndex: 2, stream: "stderr", text: "assertion failed" }], totalLines: 2, hasEarlier: false }));
+    const ansi16 = Array.from({ length: 8 }, (_, i) => `\u001b[${30 + i}mS${i}\u001b[0m \u001b[${90 + i}mB${i}\u001b[0m`).join(" ");
+    const lines = [
+      { seq: 0, stepIndex: 0, stream: "system", text: "initializing checkout for acme/desktop" },
+      { seq: 1, stepIndex: 2, stream: "stdout", text: `ansi16: ${ansi16}` },
+      { seq: 2, stepIndex: 2, stream: "stdout", text: "ansi256: \u001b[38;5;226mYELLOW256\u001b[0m \u001b[38;5;255mWHITE256\u001b[0m \u001b[38;2;255;250;120mBRIGHTRGB\u001b[0m \u001b[38;2;15;15;60mDARKRGB\u001b[0m \u001b[2;96mDIMCYAN\u001b[0m" },
+      { seq: 3, stepIndex: 2, stream: "stderr", text: "npm warn deprecated glob@7.2.3" },
+      { seq: 4, stepIndex: 2, stream: "stderr", text: "AssertionError: expected 200 to equal 500" },
+    ];
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "x-total-log-lines": String(lines.length),
+      "x-has-earlier-logs": "false",
+    });
+    res.end(JSON.stringify(lines));
     return;
   }
   if (req.method === "POST") {
@@ -367,6 +379,8 @@ try {
   const setViewport = (width, height = 900, mobile = width <= 390) =>
     cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile });
   const goto = async (urlPath = "/") => {
+    for (const res of sseClients) { try { res.end(); } catch { /* ignore */ } }
+    sseClients.clear();
     for (let i = 0; i < 2; i++) {
       const r = await cdp("Page.navigate", { url: baseUrl + urlPath });
       if (!r.errorText) break;
@@ -768,8 +782,116 @@ try {
   assert.equal(a11y.anim, "none");
   pass("forced-colors borders and prefers-reduced-motion");
 
+  // 9. Light/Dark terminal theme parity, ANSI 16/256/truecolor contrast, inline Back layout, and full-width navbar divider
+  await cdp("Emulation.setEmulatedMedia", { features: [] });
+  await setViewport(1280);
+  await evalJs(`localStorage.setItem('ci-router-theme', 'light')`);
+  await goto("/?worker=mac-mini");
+  await evalJs(`document.querySelector('#recent li[data-run-id="h-fail"] a.repo').click()`);
+  for (let i = 0; i < 20; i += 1) {
+    if (await evalJs(`Boolean(document.querySelector('#view-run > .r-body .log-step > h3'))`)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+
+  const measureTerminalTheme = async () => evalJs(`(() => {
+    const parseColor = (css) => {
+      const m = css.match(/rgba?\\(([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)(?:[,\\s/]+([\\d.]+))?/);
+      if (m) return [+m[1], +m[2], +m[3], m[4] !== undefined ? +m[4] : 1];
+      const c = document.createElement('canvas');
+      c.width = c.height = 1;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      const d = ctx.getImageData(0, 0, 1, 1).data;
+      return [d[0], d[1], d[2], d[3] / 255];
+    };
+    const composite = (fg, bg, alpha) => [
+      fg[0] * alpha + bg[0] * (1 - alpha),
+      fg[1] * alpha + bg[1] * (1 - alpha),
+      fg[2] * alpha + bg[2] * (1 - alpha),
+    ];
+    const lin = (v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+    const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const pane = document.querySelector('#view-run > .r-body .log-pane');
+    const paneStyle = getComputedStyle(pane);
+    const paneBg = parseColor(paneStyle.backgroundColor);
+    const bgLum = lum(paneBg);
+    const head = document.querySelector('#view-run > .r-body .log-step > h3');
+    const fail = document.querySelector('#view-run > .r-body .fail-strip');
+    if (!head || !fail) throw new Error('missing log elements: ' + JSON.stringify({ path: location.pathname, runHidden: document.getElementById('view-run')?.hidden, paneHtml: pane?.innerHTML?.slice(0, 200) }));
+    const headBgLum = lum(parseColor(getComputedStyle(head).backgroundColor));
+    const failBgLum = lum(parseColor(getComputedStyle(fail).backgroundColor));
+    const spans = [...pane.querySelectorAll('span[class*="c"], span.ac')];
+    const failures = [];
+    for (const s of spans) {
+      const row = s.closest('.ln');
+      const rowBgRgba = row ? parseColor(getComputedStyle(row).backgroundColor) : [0, 0, 0, 0];
+      const effBg = rowBgRgba[3] > 0 ? composite(rowBgRgba, paneBg, rowBgRgba[3]) : paneBg;
+      const st = getComputedStyle(s);
+      const op = Number(st.opacity) || 1;
+      const fgRgba = parseColor(st.color);
+      const effFg = op < 1 ? composite(fgRgba, effBg, op) : fgRgba;
+      const cr = ratio(lum(effBg), lum(effFg));
+      if (cr < 4.5) failures.push({ cls: s.className, text: s.textContent, cr: Number(cr.toFixed(2)) });
+    }
+    const bar = document.querySelector('header.bar').getBoundingClientRect();
+    const back = document.querySelector('#view-run > .r-head .btn.back').getBoundingClientRect();
+    const h1 = document.querySelector('#view-run > .r-head h1').getBoundingClientRect();
+    return {
+      theme: document.documentElement.dataset.theme,
+      colorScheme: paneStyle.colorScheme,
+      bgLum: Number(bgLum.toFixed(3)),
+      headBgLum: Number(headBgLum.toFixed(3)),
+      failBgLum: Number(failBgLum.toFixed(3)),
+      spanCount: spans.length,
+      failures,
+      barRightGap: Math.round(window.innerWidth - bar.right),
+      backInline: back.right <= h1.left && back.top < h1.bottom && back.bottom > h1.top,
+    };
+  })()`);
+
+  await evalJs(`document.querySelector('#view-run > .r-body .ln[data-n="3"]')?.classList.add('selected')`);
+  const lightTerm = await measureTerminalTheme();
+  assert.equal(lightTerm.theme, "light");
+  assert.equal(lightTerm.colorScheme, "light", "light mode terminal must inherit light color-scheme");
+  assert.ok(lightTerm.bgLum > 0.85, `expected light log pane bg, got lum=${lightTerm.bgLum}`);
+  assert.ok(lightTerm.headBgLum > 0.75, `expected light step header bg, got lum=${lightTerm.headBgLum}`);
+  assert.ok(lightTerm.failBgLum > 0.70, `expected light fail strip bg, got lum=${lightTerm.failBgLum}`);
+  assert.equal(lightTerm.spanCount, 21, "expected 16 ANSI + 4 256/truecolor + 1 dimmed cyan span");
+  assert.deepEqual(lightTerm.failures, [], `light mode ANSI contrast < 4.5: ${JSON.stringify(lightTerm.failures)}`);
+  assert.ok(Math.abs(lightTerm.barRightGap) <= 1, `navbar divider must reach right edge with no reserved gutter, gap=${lightTerm.barRightGap}`);
+  assert.equal(lightTerm.backInline, true, "Back button must sit inline to the left of the repo heading");
+
+  // Toggle to Dark mode live and verify terminal + ANSI contrast update cleanly with no re-render
+  await evalJs(`document.getElementById('theme').click()`);
+  await new Promise((r) => setTimeout(r, 320));
+  const darkTerm = await measureTerminalTheme();
+  assert.equal(darkTerm.theme, "dark");
+  assert.equal(darkTerm.colorScheme, "dark");
+  assert.ok(darkTerm.bgLum < 0.05, `expected dark log pane bg, got lum=${darkTerm.bgLum}`);
+  assert.deepEqual(darkTerm.failures, [], `dark mode ANSI contrast < 4.5: ${JSON.stringify(darkTerm.failures)}`);
+
+  // Narrow mobile (320px): heading must stay beside inline Back button without dropping underneath
+  await setViewport(320);
+  await new Promise((r) => setTimeout(r, 120));
+  const narrowBack = await evalJs(`(() => {
+    const back = document.querySelector('#view-run > .r-head .btn.back').getBoundingClientRect();
+    const h1 = document.querySelector('#view-run > .r-head h1').getBoundingClientRect();
+    return { backRight: back.right, h1Left: h1.left, backTop: back.top, h1Bottom: h1.bottom, backBottom: back.bottom, h1Top: h1.top };
+  })()`);
+  assert.ok(narrowBack.backRight <= narrowBack.h1Left + 1, "at 320px h1 must stay to the right of inline Back");
+  assert.ok(narrowBack.backTop < narrowBack.h1Bottom && narrowBack.backBottom > narrowBack.h1Top, "at 320px Back must align vertically with h1");
+
+  // Clicking inline Back preserves fleet query params
+  await evalJs(`document.querySelector('#view-run > .r-head .btn.back').click()`);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(await evalJs(`location.pathname + location.search`), "/?worker=mac-mini", "inline Back must preserve fleet filter query");
+  await evalJs(`localStorage.removeItem('ci-router-theme')`);
+  pass("light/dark terminal themes, ANSI 16/256/truecolor contrast, inline Back, and edge-to-edge navbar divider");
+
   assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join("; ")}`);
-  console.log("==> UI verification passed (8/8 checks, 0 page errors)");
+  console.log("==> UI verification passed (9/9 checks, 0 page errors)");
 } finally {
   try { ws?.close(); } catch { /* ignore */ }
   try { chrome?.kill(); } catch { /* ignore */ }
