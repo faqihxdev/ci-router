@@ -7,7 +7,7 @@ Private repositories run with zero GitHub Actions minutes; the broker ignores pu
 
 <a id="demo"></a>
 
-<img alt="CI Router dashboard demo: vps-1, mac-1 and win-1 with live CPU, monthly savings and GitHub quota pills; mac-1 reaches 92% CPU over its 85% limit and its job slots close; a heavy acme/desktop run starts on win-1 instead; its run inspector shows the steps and why each machine was chosen or skipped, streams the log while a search highlights matches, and ends with the run passed" src="docs/images/demo.webp" />
+<img alt="CI Router dashboard demo: same-height vps-1, mac-1 and win-1 cards with CPU, memory and job slots above a Runs table with a live acme/api run pinned on top and a failed run showing the step it stopped at; mac-1 reaches 92% CPU over its 85% limit and its slots close; a heavy acme/desktop run starts on win-1 instead while a heavy acme/web run waits in the queue; the acme/desktop log opens with its steps and why each machine was chosen or skipped, streams while a search highlights matches, and ends with the run passed and an installer artifact" src="docs/images/demo.webp" />
 
 ## Architecture
 
