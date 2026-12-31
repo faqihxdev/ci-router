@@ -186,6 +186,8 @@ function buildScenario(name) {
 
   const hist = [
     makeRun("h-fail", "acme/desktop", "completed", "failure", { worker: "mac-mini", pr: 210, ref: "refs/heads/fix/build", createdOffset: -1800000, startedOffset: -1800000, finishedOffset: -1700000, summary: "step 3 failed with exit code 1" }),
+    makeRun("h-win-exit", "acme/win-crash", "completed", "failure", { worker: "win-pc", steps: Array.from({ length: 8 }, (_, i) => `step-${i + 1}`), createdOffset: -2100000, startedOffset: -2100000, finishedOffset: -2050000, summary: "step 7 failed with exit code -1073741819" }),
+    makeRun("h-cached", "acme/api", "completed", "success", { worker: null, createdOffset: -2200000, startedOffset: null, finishedOffset: -2200000, summary: "Skipped via tested-tree cache; identical tree abc1234 already passed on PR run 42" }),
     makeRun("h-30", "acme/big-pipeline", "completed", "failure", { worker: "win-pc", steps: STEPS30, createdOffset: -2400000, startedOffset: -2400000, finishedOffset: -2300000, summary: "step 18 failed with exit code 2" }),
     makeRun("h-cancel", "acme/api", "completed", "cancelled", { worker: "vps-1", createdOffset: -3000000, startedOffset: -3000000, finishedOffset: -2960000, summary: "cancelled: Superseded by newer commit" }),
     makeRun("h-gh", "acme/web", "completed", "dispatched_github", { worker: null, pr: 338, ref: "refs/heads/fix/safari", createdOffset: -3600000, startedOffset: null, finishedOffset: -3500000 }),
@@ -498,6 +500,44 @@ try {
   assert.equal(mainCheck.h30Pips, 0);
   assert.equal(mainCheck.h30Label, "18/30 · exit 2");
 
+  // Tested-tree-cache success row shows Cached chip + popover reason (never fake passed pips),
+  // and popover text selection survives unrelated worker_updated SSE events.
+  const cachedCheck = await evalJs(`(() => {
+    const row = document.querySelector('#recent li[data-run-id="h-cached"]');
+    row.querySelector('.sb').click();
+    const pop = document.getElementById('step-pop');
+    const note = pop.querySelector('.pop-note');
+    const range = document.createRange();
+    range.selectNodeContents(note);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return {
+      hasPips: Boolean(row.querySelector('.pip, .mini')),
+      chip: row.querySelector('.lchip')?.textContent,
+      selectedBefore: sel.toString(),
+    };
+  })()`);
+  assert.equal(cachedCheck.hasPips, false, "tested-tree-cache success must not show fake step pips");
+  assert.equal(cachedCheck.chip, "Cached");
+  assert.ok(cachedCheck.selectedBefore.includes("tested-tree cache"));
+  const snapForUpdate = buildScenario("main");
+  pushSse({ type: "worker_updated", ...snapForUpdate.workers[0] });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await evalJs(`getSelection().toString()`), cachedCheck.selectedBefore, "unrelated worker_updated must not wipe popover text selection");
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+
+  // Pinning a running row's step popover then opening Cancel confirmation must close the popover instead of jumping to (12, 12).
+  await evalJs(`(() => {
+    const act = document.querySelector('#active li[data-run-id="r-win"]');
+    act.querySelector('.sb').click();
+    [...act.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click();
+  })()`);
+  pushSse({ type: "worker_updated", ...snapForUpdate.workers[2] });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(await evalJs(`document.getElementById('step-pop').matches(':popover-open') || document.getElementById('step-pop').classList.contains('is-open')`), false, "opening Active confirmation must close its pinned step popover");
+  await evalJs(`[...document.querySelector('#active li[data-run-id="r-win"]').querySelectorAll('button')].find(b => b.textContent === 'Keep').click()`);
+
   // Popover interaction on 30-step pipeline: click opens without navigating, shows folded steps, Escape closes.
   await evalJs(`document.querySelector('#recent li[data-run-id="h-30"] .sb').click()`);
   await new Promise((r) => setTimeout(r, 120));
@@ -573,6 +613,15 @@ try {
           machIssues.push(btn.textContent);
         }
       }
+      const stepIssues = [];
+      for (const row of document.querySelectorAll('#recent .tr')) {
+        const sc = row.querySelector('.c-steps');
+        const sb = sc?.querySelector('.sb:not([hidden])');
+        if (!sb) continue;
+        const scb = sc.getBoundingClientRect();
+        const sbb = sb.getBoundingClientRect();
+        if (sbb.right > scb.right + 7) stepIssues.push(row.dataset.runId + ':' + Math.round(sbb.right - scb.right) + 'px');
+      }
       const activeRepoIssues = [];
       for (const act of document.querySelectorAll('#active .act')) {
         const repoB = act.querySelector('.repo').getBoundingClientRect();
@@ -585,11 +634,13 @@ try {
       }
       return {
         machIssues,
+        stepIssues,
         activeRepoIssues,
         overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       };
     })()`);
     assert.deepEqual(check.machIssues, [], `machine pill/link spill at ${w}px: ${check.machIssues}`);
+    assert.deepEqual(check.stepIssues, [], `step button spill at ${w}px: ${check.stepIssues}`);
     assert.deepEqual(check.activeRepoIssues, [], `Active repo column crushed at ${w}px: ${check.activeRepoIssues}`);
     assert.equal(check.overflow, false, `horizontal overflow at ${w}px`);
   }

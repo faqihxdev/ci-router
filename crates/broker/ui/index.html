@@ -449,7 +449,7 @@
   .sb {
     all: unset; box-sizing: border-box;
     display: inline-flex; align-items: center; gap: 0.5rem;
-    max-width: calc(100% + 12px); min-width: 0; height: 1.75rem;
+    max-width: calc(100% + 12px); min-width: 0; overflow: hidden; height: 1.75rem;
     margin-inline: -6px; padding-inline: 6px; border-radius: var(--r-sm);
     cursor: pointer; font-size: 0.8125rem; white-space: nowrap; vertical-align: middle;
   }
@@ -2412,6 +2412,17 @@ function parseRunSteps(run) {
   const seenStep = seen && seen.currentStep ? seen : null;
 
   if (c === "success") {
+    if (/^skipped via tested-tree cache\b/i.test(raw)) {
+      const note = sentence(raw);
+      return {
+        mode: "note",
+        tone: "ok",
+        chip: "Cached",
+        note,
+        spoken: `${note}. Show details`,
+        canPop: true,
+      };
+    }
     if (!total) return { mode: "none", label: "–", note: raw ? sentence(raw) : "", spoken: raw ? sentence(raw) : "No steps", canPop: Boolean(raw) };
     return {
       mode: "success",
@@ -2665,6 +2676,10 @@ function buildStepPopBody(run, info) {
   return parts;
 }
 function positionStepPop(anchor, pop) {
+  if (!anchor.isConnected || anchor.getClientRects().length === 0) {
+    hideStepPop();
+    return;
+  }
   const at = anchor.getBoundingClientRect();
   const box = pop.getBoundingClientRect();
   const maxLeft = Math.max(12, document.documentElement.clientWidth - box.width - 12);
@@ -2706,6 +2721,7 @@ function makeStepControl() {
   let latestRun = null;
   let latestInfo = null;
   let lastSig = "";
+  let lastPopSig = "";
   const btn = h("button", {
     type: "button",
     class: "sb",
@@ -2752,16 +2768,22 @@ function makeStepControl() {
           if (info.plain) kids.push(h("span", { class: "lbl clip" }, info.chip));
           else kids.push(h("span", { class: "lchip clip", "data-tone": info.tone || "off" }, info.chip));
         } else {
-          if (info.label) kids.push(h("span", { class: `lbl${info.labelBad ? " bad" : ""}` }, info.label));
+          if (info.label) kids.push(h("span", { class: `lbl clip${info.labelBad ? " bad" : ""}` }, info.label));
           if (info.chip) kids.push(h("span", { class: "lchip clip", "data-tone": info.chipTone || "off" }, info.chip));
         }
         btn.replaceChildren(...kids);
       }
+      const popSig = `${sig}|${run.status}|${info.note || ""}|${(info.steps || []).join("\0")}`;
       if (popFor === btn) {
         const pop = $("step-pop");
-        pop.classList.toggle("live", run.status !== "completed");
-        pop.replaceChildren(...buildStepPopBody(run, info));
+        if (popSig !== lastPopSig) {
+          lastPopSig = popSig;
+          pop.classList.toggle("live", run.status !== "completed");
+          pop.replaceChildren(...buildStepPopBody(run, info));
+        }
         positionStepPop(btn, pop);
+      } else {
+        lastPopSig = popSig;
       }
     },
   };
@@ -2812,12 +2834,20 @@ function makeActiveRow(first) {
   const focusRowLink = () => link.focus({ preventScroll: true });
   const github = githubButton(first.id, {
     cls: "sm quiet",
-    onToggle(open) { confirmingGithub = open; syncActions(); },
+    onToggle(open) {
+      confirmingGithub = open;
+      if (open && popFor && node.contains(popFor)) hideStepPop();
+      syncActions();
+    },
     fallbackFocus: focusRowLink,
   });
   const cancel = cancelRunButton(first.id, () => latestRun.status === "running", {
     cls: "sm quiet",
-    onToggle(open) { confirmingCancel = open; syncActions(); },
+    onToggle(open) {
+      confirmingCancel = open;
+      if (open && popFor && node.contains(popFor)) hideStepPop();
+      syncActions();
+    },
     fallbackFocus: focusRowLink,
   });
   const acts = h("div", { class: "acts" }, tailLink, github.root, cancel.root);
