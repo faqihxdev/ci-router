@@ -20,6 +20,8 @@ Use `cargo test -p ci-router-broker` for a single crate. Regenerate the [schema]
 
 On Windows with Git Bash, run `pwsh -NoProfile -File scripts/prove.ps1`. The script starts a broker and worker on loopback and exercises authentication, isolated checkout, live logs, artifacts, secret masking, the dashboard, schema and worker controls against a disposable repository.
 
+For dashboard UI changes (`crates/broker/ui/index.html`), also run `node scripts/verify-ui.mjs` to verify headless Chromium rendering and interactions against a mock broker (long machine names, checkout-phase null steps, long failure summaries, SSE transitions, pagination, forced colors, and `320`–`1280px` viewports).
+
 ## Ship
 
 - Submit a branch and pull request to `faqihxdev/ci-router`. GitHub Actions runs [check-linux and check-windows](.github/workflows/check.yml) on pull requests to `main` and pushes to `main`.
