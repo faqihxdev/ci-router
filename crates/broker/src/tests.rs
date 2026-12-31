@@ -3749,6 +3749,45 @@ async fn job_rejected_after_cancel_does_not_resurrect_and_policy_change_serializ
         RunStatus::Queued,
         "queue-latest push must serialize behind an active cancel-in-progress push on same branch"
     );
+    let held_routing = p2.routing.as_ref().ok_or("missing held routing")?;
+    assert_eq!(
+        held_routing.selected_worker, None,
+        "serial-blocked queued run must not claim a selected worker"
+    );
+    assert_eq!(
+        held_routing.hold_reason.as_deref(),
+        Some("waiting for earlier main run to finish")
+    );
+    assert!(
+        held_routing
+            .evaluations
+            .iter()
+            .any(|e| e.worker_id == "vps-1" && e.eligible)
+    );
+
+    // Once p1 finishes, p2 clears hold_reason and dispatches to vps-1.
+    state
+        .handle_worker_message(
+            "vps-1",
+            conn,
+            WorkerToBroker::JobFinished {
+                run_id: p1.id,
+                conclusion: RunConclusion::Success,
+                summary: "ok".to_owned(),
+                duration_ms: 100,
+                artifacts: vec![],
+            },
+        )
+        .await;
+    let p2_after = state.store.get_run(p2.id)?.ok_or("missing p2")?;
+    assert_eq!(p2_after.record.status, RunStatus::Running);
+    let active_routing = p2_after
+        .record
+        .routing
+        .as_ref()
+        .ok_or("missing active routing")?;
+    assert_eq!(active_routing.selected_worker.as_deref(), Some("vps-1"));
+    assert_eq!(active_routing.hold_reason, None);
     Ok(())
 }
 

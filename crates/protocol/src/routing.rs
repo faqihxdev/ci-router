@@ -146,6 +146,8 @@ pub struct WorkerEligibility {
 pub struct RoutingDecision {
     pub selected_worker: Option<String>,
     pub evaluations: Vec<WorkerEligibility>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -333,6 +335,7 @@ pub fn evaluate_routing(
     RoutingDecision {
         selected_worker,
         evaluations,
+        hold_reason: None,
     }
 }
 
@@ -505,5 +508,22 @@ mod tests {
                 .iter()
                 .any(|e| e.worker_id == "mac-1" && e.reason.contains("battery 28%"))
         );
+    }
+
+    #[test]
+    fn routing_decision_omits_empty_hold_reason_and_decodes_legacy_json()
+    -> Result<(), serde_json::Error> {
+        let decision = RoutingDecision {
+            selected_worker: Some("win-1".to_owned()),
+            evaluations: vec![],
+            hold_reason: None,
+        };
+        let json = serde_json::to_string(&decision)?;
+        assert!(!json.contains("holdReason"), "unexpected key in {json}");
+
+        let legacy = r#"{"selectedWorker":"win-1","evaluations":[]}"#;
+        let parsed: RoutingDecision = serde_json::from_str(legacy)?;
+        assert_eq!(parsed, decision);
+        Ok(())
     }
 }
