@@ -302,11 +302,11 @@ const server = http.createServer(async (req, res) => {
   if (logsMatch) {
     const id = decodeURIComponent(logsMatch[1]);
     if (id === "h-pass") {
-      const lines = Array.from({ length: 120 }, (_, i) => ({
+      const lines = Array.from({ length: 250 }, (_, i) => ({
         seq: i,
-        stepIndex: Math.min(3, Math.floor(i / 30)),
+        stepIndex: Math.min(3, Math.floor(i / 65)),
         stream: "stdout",
-        text: `step output line ${i + 1}${i === 2 || i === 92 ? " (line 3 match)" : ""}`,
+        text: `step output line ${i + 1}${i === 2 || i === 92 || i === 222 ? " (line 3 match)" : ""}`,
       }));
       res.writeHead(200, {
         "Content-Type": "application/json",
@@ -941,6 +941,20 @@ try {
   assert.equal(deepLink.inView, true, "line 95 must be scrolled into the visible log pane when ?q= and #L95 are combined");
   assert.ok(deepLink.marks >= 1, "search query marks must render alongside #L95");
   assert.equal(deepLink.summaryHidden, true, 'redundant "all 4 steps passed" summary must stay hidden on run header');
+
+  // Changing #L hash across chunks while ?q= is active must leave only the new line selected and in view
+  await evalJs(`location.hash = 'L225'`);
+  await new Promise((r) => setTimeout(r, 200));
+  const hashJump = await evalJs(`(() => {
+    const pane = document.querySelector('#view-run > .r-body .log-pane');
+    const selected = [...pane.querySelectorAll('.ln.selected')].map((el) => el.dataset.n);
+    const target = pane.querySelector('.ln[data-n="225"]');
+    const pr = pane.getBoundingClientRect();
+    const tr = target.getBoundingClientRect();
+    return { selected, inView: tr.top >= pr.top && tr.bottom <= pr.bottom };
+  })()`);
+  assert.deepEqual(hashJump.selected, ["225"], "cross-chunk hash change with ?q= must clear the previous selection");
+  assert.equal(hashJump.inView, true, "cross-chunk hash change must scroll new target line into view");
 
   // Non-redundant failure summary stays visible on run header
   await goto("/runs/h-fail");

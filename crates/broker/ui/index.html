@@ -4807,6 +4807,7 @@ function makeLogViewer({ runId, onStep, onLoadEarlier, onRetryLogs, onJumpFailur
     },
     async jumpToHashLine(targetLine) {
       if (!Number.isFinite(targetLine)) return;
+      if (selectedEl) { selectedEl.classList.remove("selected"); selectedEl = null; }
       selectedLine = targetLine;
       let found = scrollToLine(targetLine);
       for (let tries = 0; !found && tries < 3 && earlierInfo.canLoadMore && targetLine <= baseLineOffset; tries += 1) {
