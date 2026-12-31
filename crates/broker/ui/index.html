@@ -711,8 +711,6 @@
   .r-title h1 { font-size: 1.5rem; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; overflow-wrap: anywhere; }
   .r-title p { color: var(--muted-foreground); margin-top: 0.25rem; max-width: 80ch; overflow-wrap: anywhere; }
   .r-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; max-width: 100%; }
-  .rerun { display: flex; flex-wrap: wrap; gap: 0.5rem; min-width: 0; max-width: 100%; }
-  .rerun select { max-width: 100%; min-width: 0; }
   .meta { display: flex; flex-wrap: wrap; gap: 0.375rem 1.375rem; margin: 0.5rem 0 0.75rem; font-size: 0.875rem; }
   .meta div { display: inline-flex; align-items: baseline; gap: 0.375rem; min-width: 0; max-width: 100%; }
   .meta dt { color: var(--muted-foreground); }
@@ -4961,9 +4959,8 @@ function makeRunSkeleton(backHref) {
             h("span", { class: "skel", style: "width: min(17rem, 62%); height: 1.625rem" }),
             h("span", { class: "skel skel-pill", style: "width: 5.25rem; height: 1.75rem; --skel-delay: 80ms" })))),
       h("div", { class: "r-actions", "aria-hidden": "true" },
-        h("span", { class: "skel-control", style: "width: 7.5rem" },
-          h("span", { class: "skel", style: "width: 4.5rem; height: 0.75rem; --skel-delay: 100ms" })),
-        h("span", { class: "skel skel-pill", style: "width: 5.25rem; height: 2.25rem; --skel-delay: 160ms" }))),
+        h("span", { class: "skel-control", style: "width: 5.75rem; justify-content: center" },
+          h("span", { class: "skel", style: "width: 3.5rem; height: 0.75rem; --skel-delay: 140ms" })))),
     h("div", { class: "meta r-skel-meta", "aria-hidden": "true" }, ...metaItems),
     h("div", { class: "run-tabs r-skel-tabs", "aria-hidden": "true" },
       h("span", { class: "r-skel-tab active" }, h("span", { class: "skel", style: "width: 2.25rem; height: 0.75rem" })),
@@ -5013,15 +5010,13 @@ function openRun(id) {
   const word = h("span"), verdict = h("span", { class: "state" }, word);
   const summary = h("p");
   const meta = h("dl", { class: "meta" });
-  const target = h("select", { class: "field", "aria-label": "Machine for the re-run" });
-  const rerun = h("button", { type: "button", class: "btn main", on: { click: () => perform(rerun, async () => {
-    const { run: next } = await api(runApi(id, "/rerun"), { method: "POST", body: { targetOverride: target.value || null } });
+  const rerun = h("button", { type: "button", class: "btn quiet", on: { click: () => perform(rerun, async () => {
+    const { run: next } = await api(runApi(id, "/rerun"), { method: "POST", body: { targetOverride: null } });
     store.runs.set(next.id, next);
     navigate(runPath(next.id));
   }, "Re-run queued") } }, icon("rerun"), "Re-run");
-  const rerunBox = h("div", { class: "rerun" }, target, rerun);
   const cachedRun = store.runs.get(id) || historyPage.runs?.find((r) => r.id === id) || null;
-  let run = cachedRun, detailLoaded = false, detailError = "", stepTouched = false, searchTouched = false, lineTouched = false, viewTouched = false, stepRecords = [], artifacts = [], filterStep = initialStep, alive = true, loading = false, again = false, liveStep = -1, targetTouched = false, revealed = false, soon = 0;
+  let run = cachedRun, detailLoaded = false, detailError = "", stepTouched = false, searchTouched = false, lineTouched = false, viewTouched = false, stepRecords = [], artifacts = [], filterStep = initialStep, alive = true, loading = false, again = false, liveStep = -1, revealed = false, soon = 0;
   let initialLogsDone = false, earliestSeq = null, contiguousSeq = null, totalServerLines = 0, sseOpenedDuringInitial = false, initError = null, failLineNum = null, lastFailStripKey = "", emptyGapRetried = false;
   const receivedSeqs = new Set();
 
@@ -5055,7 +5050,6 @@ function openRun(id) {
     if (!initialLogsDone) return false;
     return contiguousSeq === null ? seq > 0 : seq > contiguousSeq;
   }
-  target.addEventListener("change", () => { targetTouched = true; });
   const cancel = cancelRunButton(id, () => run?.status === "running", { cls: "quiet" });
   const github = githubButton(id);
   const stepList = h("ol", { class: "steps" });
@@ -5125,7 +5119,7 @@ function openRun(id) {
     "aria-label": "Back to runs",
     title: "Back to runs",
   }, icon("back"));
-  const actions = h("div", { class: "r-actions" }, rerunBox, github.root, cancel.root);
+  const actions = h("div", { class: "r-actions" }, rerun, github.root, cancel.root);
   const headerEl = h("header", { class: "r-head" },
     h("div", { class: "r-head-main" }, backLink, h("div", { class: "r-title" }, h("div", { class: "line" }, heading, verdict), summary)),
     actions);
@@ -5518,26 +5512,15 @@ function openRun(id) {
     const stale = isStale();
     const failed = mergedSteps().find((s) => typeof s.exitCode === "number" && s.exitCode !== 0);
     log.setRunState(done, failed ? failed.stepIndex : null);
-    rerunBox.hidden = !done;
+    rerun.hidden = !done;
     rerun.disabled = stale;
     setAttr(rerun, "title", stale ? "Reconnect first" : null);
-    target.disabled = stale;
     cancel.root.hidden = done;
     cancel.enable(!stale, "Reconnect first");
     const fb = fallbackStatus(run);
     github.root.hidden = run.status !== "queued" || !fb.showButton;
     if (fb.label) github.setLabel(fb.label);
     github.enable(!stale && Boolean(fb.showButton), "Reconnect first");
-    if (done) {
-      const options = [["", "Any machine"], ...workerList().map((w) => {
-        const cap = w.capabilities;
-        const os = run.osRequirement;
-        const block = !cap.allowedTiers.includes(run.tier) ? `no ${run.tier} jobs` : os.length && !os.includes("any") && !os.includes(cap.os) ? "wrong OS" : "";
-        return [cap.id, block ? `${cap.displayName} (${block})` : isOffline(w) ? `${cap.displayName} (offline)` : cap.displayName, block];
-      })];
-      const usable = options.some(([key, , block]) => key === run.targetOverride && !block);
-      fillSelect(target, options, targetTouched ? target.value : usable ? run.targetOverride : "");
-    }
 
     const showQueuedPanel = run.status === "queued" && log.lineCount() === 0;
     log.node.hidden = showQueuedPanel;

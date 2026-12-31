@@ -964,10 +964,19 @@ try {
   }
   const failSummary = await evalJs(`(() => {
     const p = document.querySelector('#view-run > .r-head .r-title p');
-    return { hidden: Boolean(p?.hidden), text: p?.textContent || '' };
+    const acts = document.querySelector('#view-run > .r-head .r-actions');
+    const rerunBtn = [...acts.querySelectorAll('button')].find((b) => b.textContent.includes('Re-run'));
+    return {
+      hidden: Boolean(p?.hidden),
+      text: p?.textContent || '',
+      selectCount: acts.querySelectorAll('select').length,
+      rerunQuiet: Boolean(rerunBtn && rerunBtn.classList.contains('quiet') && !rerunBtn.classList.contains('main')),
+    };
   })()`);
   assert.equal(failSummary.hidden, false, "informative failure summary must stay visible on run header");
   assert.equal(failSummary.text, "step 3 failed with exit code 1");
+  assert.equal(failSummary.selectCount, 0, "run header actions must not render a Re-run machine dropdown");
+  assert.equal(failSummary.rerunQuiet, true, "Re-run button must use quiet secondary styling");
 
   pass("light/dark terminal themes, ANSI 16/256/truecolor contrast, inline Back, edge-to-edge divider, ?q=+#L deep link, and summary/popover fixes");
 
